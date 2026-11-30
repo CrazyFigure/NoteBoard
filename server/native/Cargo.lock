@@ -740,7 +740,7 @@ dependencies = [
 
 [[package]]
 name = "noteboard-sync-server"
-version = "0.9.4"
+version = "0.9.5"
 dependencies = [
  "base64",
  "chardetng",
