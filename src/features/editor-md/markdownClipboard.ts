@@ -40,22 +40,23 @@ export function getAlternateCopyFormat(editor: Editor, defaultFormat = getDefaul
 export async function copySelectionAs(editor: Editor, format: CopyFormat): Promise<void> {
   const { selection } = editor.state;
   if (selection.empty) return;
-  const text = format === 'plain'
-    ? serializeSelectionPlainText(editor)
-    : serializeClipboardMarkdown(editor, selection.content());
-  if (!text) return;
+  // 显式触发「带格式复制」（如默认纯文本时按 Ctrl+Shift+C 或右键带格式复制）保留行内代码反引号
+  const serialized = format === 'plain'
+    ? { text: serializeSelectionPlainText(editor), isMarkdown: false }
+    : serializeClipboardMarkdown(editor, selection.content(), { stripInlineCode: false });
+  if (!serialized.text) return;
   try {
     // 右键与备用快捷键通过异步剪贴板 API 写入；保留不支持自定义类型时的纯文本兼容路径。
-    if (format === 'markdown' && typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
+    if (serialized.isMarkdown && typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
       try {
         await navigator.clipboard.write([new ClipboardItem({
-          'text/plain': new Blob([text], { type: 'text/plain' }),
+          'text/plain': new Blob([serialized.text], { type: 'text/plain' }),
           [WEB_MARKDOWN_CLIPBOARD_TYPE]: new Blob(['1'], { type: MARKDOWN_CLIPBOARD_TYPE }),
         })]);
         return;
       } catch { /* 剪贴板实现可能只支持标准类型。 */ }
     }
-    await navigator.clipboard.writeText(text);
+    await navigator.clipboard.writeText(serialized.text);
   } catch {
     showToast(`${format === 'plain' ? '纯文本' : '带格式'}复制失败，请检查剪贴板权限后重试`, 'error');
   }
@@ -194,13 +195,40 @@ function flattenClippedLeadingBlock(content: Fragment, openStart: number): Fragm
   return updated === first.content ? content : content.replaceChild(0, first.copy(updated));
 }
 
+interface ClipboardMarkdownOptions {
+  /** 选区完全落在单个行内代码内时是否直接复制代码原文（不带反引号），默认 true */
+  stripInlineCode?: boolean;
+}
+
+interface ClipboardMarkdownResult {
+  text: string;
+  /** 是否属于带格式的 Markdown 片段；代码块与行内代码原文为纯代码，不加内部 Markdown 来源标记 */
+  isMarkdown: boolean;
+}
+
+/** 判断选区切片是否完全落在行内代码内（全部子节点为带 code 标记的文本节点） */
+function isPureInlineCodeFragment(content: Fragment): boolean {
+  if (content.childCount === 0) return false;
+  for (let index = 0; index < content.childCount; index += 1) {
+    const child = content.child(index);
+    if (!child.isText || !child.marks.some((mark) => mark.type.name === 'code')) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * 构造单文本块选区的剪贴板内容：
+ * - 代码块内选区或完全落在行内代码内的选区：直接复制代码原文，不包裹代码围栏或反引号；
  * - 仅选中段内局部文字：一律降级为普通段落，只保留行内格式（粗体/斜体/代码/链接等），不携带任何块/容器格式；
  * - 选中单个文本块的全部文字：剥离外层未选中的结构容器（折叠块、高亮块、分栏、提示块、引用、表格单元格等），
  *   仅在单独的完整列表项或独立标题时保留列表标记/标题级别。
  */
-function buildSingleTextblockClipboardContent(editor: Editor): Fragment | string {
+function buildSingleTextblockClipboardContent(
+  editor: Editor,
+  stripInlineCode = true,
+): Fragment | string {
   const { schema, selection } = editor.state;
   const { $from, $to } = selection;
   const parent = $from.parent;
@@ -210,8 +238,13 @@ function buildSingleTextblockClipboardContent(editor: Editor): Fragment | string
     return parent.textBetween($from.parentOffset, $to.parentOffset, '\n');
   }
 
-  const isPartial = selection.from > $from.start() || selection.to < $from.end();
   const inlineContent = parent.content.cut($from.parentOffset, $to.parentOffset);
+  // 选区完全落在行内代码内（含局部选中与选满该行内代码文字）时，直接输出纯代码原文，不带反引号
+  if (stripInlineCode && isPureInlineCodeFragment(inlineContent)) {
+    return inlineContent.textBetween(0, inlineContent.size, '\n');
+  }
+
+  const isPartial = selection.from > $from.start() || selection.to < $from.end();
   if (isPartial) {
     return Fragment.from(schema.nodes.paragraph.create(null, inlineContent));
   }
@@ -265,8 +298,13 @@ function prepareClipboardTables(content: Fragment): Fragment {
 }
 
 /** 将选区补成可独立序列化的文档；按实际选中范围剥离未选中的外层块/容器格式，单元格选区等切片补回表格容器。 */
-function serializeClipboardMarkdown(editor: Editor, slice: Slice): string {
+function serializeClipboardMarkdown(
+  editor: Editor,
+  slice: Slice,
+  options?: ClipboardMarkdownOptions,
+): ClipboardMarkdownResult {
   const { doc, schema, selection } = editor.state;
+  const stripInlineCode = options?.stripInlineCode !== false;
   const isStructuralSelection =
     selection instanceof AllSelection
     || selection instanceof NodeSelection
@@ -274,8 +312,8 @@ function serializeClipboardMarkdown(editor: Editor, slice: Slice): string {
 
   let content: Fragment;
   if (!isStructuralSelection && selection.$from.sameParent(selection.$to)) {
-    const single = buildSingleTextblockClipboardContent(editor);
-    if (typeof single === 'string') return single;
+    const single = buildSingleTextblockClipboardContent(editor, stripInlineCode);
+    if (typeof single === 'string') return { text: single, isMarkdown: false };
     content = single;
   } else if (!isStructuralSelection) {
     // 跨块文本选区：剥离将整个选区包裹在内的外层容器（折叠块、高亮块、分栏、提示块、引用、单元格、单个列表项），
@@ -327,7 +365,7 @@ function serializeClipboardMarkdown(editor: Editor, slice: Slice): string {
   const fragmentDoc = doc.type.create({ ...doc.attrs, trailingNewline: '', sourceBlocks: null }, prepareClipboardTables(content));
   const manager = getMarkdownManager(editor);
   if (!manager) throw new Error('[NoteBoard] Markdown 剪贴板缺少 MarkdownManager');
-  return serializeMarkdownFromDoc(manager, schema, fragmentDoc);
+  return { text: serializeMarkdownFromDoc(manager, schema, fragmentDoc), isMarkdown: true };
 }
 
 /** 仅供 Markdown 文档启用；复制、剪切和右键菜单均经同一个原生剪贴板事件入口。 */
@@ -342,14 +380,14 @@ export const MarkdownClipboard = Extension.create({
     const writeSelection = (view: EditorView, event: ClipboardEvent): boolean => {
       const cut = event.type === 'cut';
       if ((cut && !view.editable) || view.state.selection.empty || !event.clipboardData) return false;
-      // 复制按设置输出纯文本或源码；剪切始终保留格式，避免在文档内移动内容时丢失排版
+      // 复制按设置输出纯文本或源码；剪切保留其它排版格式，单行内代码与代码块内部选区均输出纯代码原文
       const plain = !cut && getDefaultCopyFormat() === 'plain';
-      const text = plain
-        ? serializeSelectionPlainText(editor)
+      const serialized = plain
+        ? { text: serializeSelectionPlainText(editor), isMarkdown: false }
         : serializeClipboardMarkdown(editor, view.state.selection.content());
       event.clipboardData.clearData();
-      event.clipboardData.setData('text/plain', text);
-      if (!plain && text) event.clipboardData.setData(MARKDOWN_CLIPBOARD_TYPE, '1');
+      event.clipboardData.setData('text/plain', serialized.text);
+      if (serialized.isMarkdown && serialized.text) event.clipboardData.setData(MARKDOWN_CLIPBOARD_TYPE, '1');
       event.preventDefault();
       // 跨表格边界的选区按表格规则删除（见 tableCrossDelete.ts），其余走默认删除
       if (cut) {

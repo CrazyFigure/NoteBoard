@@ -22,6 +22,7 @@ import { ChartExportMenu } from '../export/ChartExportMenu';
 import { DiagramFullscreenModal } from './DiagramFullscreenModal';
 import { buildExportFileName, type ChartImageSource } from '../export/chartExport';
 import { MermaidBlockCore } from './mermaidCore';
+import { consumeBlockEditFocus } from './blockEditFocus';
 
 /** 🔴 S14：任务身份 = editor 实例（文档）+ 节点位置——不同节点互不覆盖 */
 const editorTaskIds = new WeakMap<object, number>();
@@ -156,6 +157,14 @@ function MermaidComponent({ node, updateAttributes, selected, editor, getPos }: 
   }, [editing]);
 
   const code = node.attrs.code || '';
+
+  // 手动输入 ```mermaid 回车新建图表块时自动进入源码编辑态，方便直接书写图表语法
+  useEffect(() => {
+    if (!editor.isEditable || !consumeBlockEditFocus('mermaidBlock')) return;
+    setEditValue(code);
+    setEditing(true);
+    // 仅在节点首次挂载时消费一次性聚焦标记
+  }, []);
 
   const doRender = useCallback(async (currentCode: string) => {
     if (!currentCode.trim()) {

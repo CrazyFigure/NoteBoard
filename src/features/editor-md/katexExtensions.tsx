@@ -16,6 +16,7 @@ import 'katex/dist/katex.min.css';
 import { observe } from './viewportActivation';
 import { cancelTask, scheduleTask } from './viewportWorkScheduler';
 import { MathInlineCore, MathBlockCore } from './mathCore';
+import { consumeBlockEditFocus } from './blockEditFocus';
 
 // KaTeX 生成的 HTML 依赖官方字体与布局样式；随 Markdown 编辑器分包加载，避免首屏额外开销。
 
@@ -114,7 +115,7 @@ function escapeHtml(s: string): string {
 /** 数学节点任务序号：为每个 NodeView 分配稳定身份，防止同帧任务互相覆盖。 */
 let nextMathRenderTaskId = 0;
 
-function MathComponent({ node, updateAttributes, selected }: NodeViewProps) {
+function MathComponent({ node, editor, updateAttributes, selected }: NodeViewProps) {
   const [rendered, setRendered] = useState<{ html: string; error?: string } | null>(null);
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState('');
@@ -128,6 +129,15 @@ function MathComponent({ node, updateAttributes, selected }: NodeViewProps) {
   }
   const isBlock = node.type.name === 'mathBlock';
   const latex = node.attrs.latex || '';
+
+  // 手动输入 $$ 回车新建块级公式时自动进入编辑态，方便直接输入 LaTeX
+  useEffect(() => {
+    if (!isBlock || !editor.isEditable) return;
+    if (!consumeBlockEditFocus('mathBlock')) return;
+    setEditValue(latex);
+    setEditing(true);
+    // 仅在节点首次挂载时消费一次性聚焦标记
+  }, []);
 
   const doRender = useCallback(async () => {
     const renderToken = ++renderTokenRef.current;

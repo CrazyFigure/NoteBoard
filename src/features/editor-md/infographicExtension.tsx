@@ -15,6 +15,7 @@ import { DiagramFullscreenModal } from './DiagramFullscreenModal';
 import { buildExportFileName, type ChartImageSource } from '../export/chartExport';
 import { Tooltip } from '../../components/Tooltip';
 import { InfographicBlockCore } from './infographicCore';
+import { consumeBlockEditFocus } from './blockEditFocus';
 
 /** Infographic 交互微反馈样式注入（支持 Hover 与 Active 动效反馈） */
 const INFOGRAPHIC_STYLES = `
@@ -146,7 +147,7 @@ const INFOGRAPHIC_STYLES = `
 }
 `;
 
-function InfographicComponent({ node, updateAttributes, selected }: NodeViewProps) {
+function InfographicComponent({ node, editor, updateAttributes, selected }: NodeViewProps) {
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState('');
   const [showTemplateDropdown, setShowTemplateDropdown] = useState(false);
@@ -170,6 +171,14 @@ function InfographicComponent({ node, updateAttributes, selected }: NodeViewProp
     return () => cancelAnimationFrame(frame);
   }, [editing]);
   const code = node.attrs.code || '';
+
+  // 手动输入 ```infographic 回车新建信息图块时自动进入源码编辑态
+  useEffect(() => {
+    if (!editor.isEditable || !consumeBlockEditFocus('infographicBlock')) return;
+    setEditValue(code);
+    setEditing(true);
+    // 仅在节点首次挂载时消费一次性聚焦标记
+  }, []);
 
   // 解析当前代码
   const { data, error } = parseInfographicCode(code);

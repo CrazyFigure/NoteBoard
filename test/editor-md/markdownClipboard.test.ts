@@ -199,7 +199,68 @@ describe('Markdown 文档剪贴板', () => {
 
     const codeEditor = createEditor('```ts\nconst answer = 42;\n```');
     selectText(codeEditor, 'answer = 42');
-    expect(copySelection(codeEditor).text).toBe('answer = 42');
+    const codeCopied = copySelection(codeEditor);
+    expect(codeCopied.text).toBe('answer = 42');
+    // 代码原文不附带内部 Markdown 标记，避免代码内的 # 或 ** 粘回正文后被误解析为格式
+    expect([...codeCopied.data.keys()]).toEqual(['text/plain']);
+  });
+
+  it('行内代码内部选区复制与剪切只输出纯代码文字，跨出正文或整篇全选才保留反引号', () => {
+    const editor = createEditor('前文 `12312312312` 后文');
+
+    // 1. 选满行内代码文字复制：不带反引号，不标 Markdown 来源
+    selectText(editor, '12312312312');
+    const fullInline = copySelection(editor);
+    expect(fullInline.text).toBe('12312312312');
+    expect([...fullInline.data.keys()]).toEqual(['text/plain']);
+
+    // 2. 选中行内代码局部文字复制：不带反引号
+    selectText(editor, '2312');
+    expect(copySelection(editor).text).toBe('2312');
+
+    // 3. 剪切行内代码文字同样去掉反引号，且可撤销恢复
+    const beforeCut = editor.state.doc;
+    selectText(editor, '12312312312');
+    const cutResult = copySelection(editor, 'cut');
+    expect(cutResult.text).toBe('12312312312');
+    expect([...cutResult.data.keys()]).toEqual(['text/plain']);
+    expect(editor.commands.undo()).toBe(true);
+    expect(editor.state.doc.eq(beforeCut)).toBe(true);
+
+    // 4. 跨出行内代码包含外侧正文时保留反引号
+    let start = -1;
+    let end = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.isText && node.text?.includes('前文')) start = pos;
+      if (node.isText && node.text?.includes('后文')) end = pos + node.text.length;
+    });
+    editor.commands.setTextSelection({ from: start, to: end });
+    expect(copySelection(editor).text).toBe('前文 `12312312312` 后文');
+
+    // 5. 仅含单个行内代码的段落：拖选内部文字去掉反引号，全选整篇保留反引号
+    const soloEditor = createEditor('`a_b*c\\d`');
+    selectText(soloEditor, 'a_b*c\\d');
+    expect(copySelection(soloEditor).text).toBe('a_b*c\\d');
+    soloEditor.commands.selectAll();
+    expect(copySelection(soloEditor).text).toBe('`a_b*c\\d`');
+
+    // 6. 嵌套粗体/高亮的行内代码及列表项内的行内代码均直接输出纯代码文字
+    const nestedEditor = createEditor('- **`npm run build`**');
+    selectText(nestedEditor, 'npm run build');
+    expect(copySelection(nestedEditor).text).toBe('npm run build');
+
+    // 7. 复制含 Markdown 语法的行内代码粘回普通正文不会被误解析为标题或粗体
+    const syntaxCodeEditor = createEditor('`# 不是标题`');
+    selectText(syntaxCodeEditor, '# 不是标题');
+    const copiedCode = copySelection(syntaxCodeEditor);
+    const target = createEditor('');
+    const pasteEvent = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(pasteEvent, 'clipboardData', {
+      value: { getData: (mime: string) => copiedCode.data.get(mime) ?? '' },
+    });
+    target.view.dom.dispatchEvent(pasteEvent);
+    expect(target.state.doc.firstChild?.type.name).toBe('paragraph');
+    expect(target.state.doc.textContent).toBe('# 不是标题');
   });
 
   it('折叠块内跨多个列表项选中时剥离折叠块但保留列表与起始编号', () => {
@@ -367,7 +428,7 @@ describe('复制格式设置与另一种格式复制', () => {
     expect(copySelection(editor, 'cut').text).toBe('## 标题\n\n**粗体**');
   });
 
-  it('Ctrl+Shift+C 复制为与设置相反的格式', async () => {
+  it('Ctrl+Shift+C 复制为与设置相反的格式，显式带格式复制保留行内代码反引号', async () => {
     const writeText = mockClipboard();
     const editor = createShortcutEditor('**粗体**');
     expect(pressAlternateCopy(editor).defaultPrevented).toBe(true);
@@ -375,6 +436,13 @@ describe('复制格式设置与另一种格式复制', () => {
     pressAlternateCopy(editor);
     await Promise.resolve();
     expect(writeText.mock.calls).toEqual([['粗体'], ['**粗体**']]);
+
+    // 默认设为纯文本时，显式使用 Ctrl+Shift+C「带格式复制」单个行内代码仍保留反引号
+    const codeEditor = createShortcutEditor('前文 `12345` 后文');
+    selectText(codeEditor, '12345');
+    pressAlternateCopy(codeEditor);
+    await Promise.resolve();
+    expect(writeText.mock.calls.at(-1)).toEqual(['`12345`']);
   });
 
   it('只读模式可用，空选区不写剪贴板', async () => {

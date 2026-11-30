@@ -15,6 +15,7 @@ import { Extension, type Editor } from '@tiptap/core';
 import type { ResolvedPos } from '@tiptap/pm/model';
 import { NodeSelection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { SuggestionPluginKey } from '@tiptap/suggestion';
+import { tryApplyBlockEnterInput } from './markdownBlockInput';
 
 /** Ctrl+Enter 可以跳出的容器块（列表按整个列表跳出，分栏按整组分栏跳出） */
 const CONTAINER_TYPES = new Set([
@@ -158,7 +159,9 @@ export const EnterKeyBehavior = Extension.create<EnterKeyBehaviorOptions>({
       && ($pos.depth === 1 || (markdownDocument && isContainerParagraph($pos)));
     return {
       Enter: ({ editor }) => {
-        if (isSuggestionActive(editor.state)) return false;
+        if (isSuggestionActive(editor.state) || editor.view.composing) return false;
+        // 优先识别 ``` / ~~~ / $$ / --- 等回车触发的块级快捷语法，避免被正文段内换行或列表续项截断
+        if (tryApplyBlockEnterInput(editor)) return true;
         const { selection } = editor.state;
         const { $from } = selection;
         if (!(selection instanceof TextSelection)) return false;
