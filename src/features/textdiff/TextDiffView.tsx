@@ -35,6 +35,7 @@ import { SearchReplaceBar } from '../search/SearchReplaceBar';
 import { createCodeMirrorSearchCapabilities } from '../search/searchController';
 import { createSearchStore } from '../../stores/searchStore';
 import { useEditorActive } from '../../core/editor/EditorActivityContext';
+import { IS_MOBILE_UI } from '../../core/platform';
 import { captureTextDiff, clearTextDiffTransfer, registerTextDiffCapture, type TextDiffSnapshot } from './textDiffTransfer';
 
 /** 文本对比可打开的文件类型（文本类优先） */
@@ -95,7 +96,7 @@ const TEXT_DIFF_CSS = `
 .nb-diff-host > .cm-mergeView { height: 100%; overflow-y: auto; }
 /* 编辑区撑满整栏：使整个区域如同普通文本编辑器，行号槽与文本区垂直铺满全高，下方空白可直接点击定位 */
 .nb-diff-host .cm-mergeViewEditors { min-height: 100%; display: flex; align-items: stretch; }
-.nb-diff-host .cm-mergeViewEditor { display: flex; flex-direction: column; flex: 1 1 0; min-height: 100%; }
+.nb-diff-host .cm-mergeViewEditor { display: flex; flex-direction: column; flex: 1 1 0; min-height: 100%; min-width: 0; }
 .nb-diff-host .cm-mergeViewEditor > .cm-editor {
   flex: 1 1 auto; display: flex !important; flex-direction: column;
   min-height: 100% !important; height: auto !important; cursor: text;
@@ -117,7 +118,7 @@ const TEXT_DIFF_CSS = `
 /* 中缝列：可拖拽调整分栏（col-resize），内嵌采用按钮 */
 .nb-diff-chunkbar {
   position: relative; flex: 0 0 auto; width: ${CHUNK_BAR_WIDTH}px; z-index: 6;
-  cursor: col-resize; transition: background 0.15s ease;
+  cursor: col-resize; touch-action: none; transition: background 0.15s ease;
 }
 .nb-diff-chunkbar:hover { background: var(--toolbar-hover, rgba(59, 130, 246, 0.10)); }
 .nb-diff-chunkbar.nb-diff-resizing {
@@ -143,6 +144,20 @@ const TEXT_DIFF_CSS = `
   background: var(--editor-accent, #3b82f6); border-color: var(--editor-accent, #3b82f6); color: #fff;
 }
 .nb-diff-chunkbtns button:active { transform: scale(0.92); }
+/* 移动端工具栏自动换行与紧凑排布，避免窄屏按钮溢出版面 */
+[data-platform='mobile'] .nb-diff-toolbar {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  padding: 4px 6px;
+}
+[data-platform='mobile'] .nb-diff-tbtn {
+  min-height: 30px;
+  padding: 3px 7px;
+}
+@media (max-width: 639px) {
+  [data-platform='mobile'] .nb-diff-spacer { display: none; }
+  [data-platform='mobile'] .nb-diff-name { max-width: 88px; }
+}
 `;
 
 /** 全量替换编辑器文本（打开文件/交换两侧时使用） */
@@ -180,7 +195,7 @@ export function TextDiffView({ docKey }: { docKey: string }) {
   // 左右两侧软换行状态与独立的 compartment
   const wrapCompARef = useRef(new Compartment());
   const wrapCompBRef = useRef(new Compartment());
-  const [softWrap, setSoftWrap] = useState(() => restored?.softWrap ?? useSettingsStore.getState().settings.editor.softWrap);
+  const [softWrap, setSoftWrap] = useState(() => restored?.softWrap ?? (IS_MOBILE_UI || useSettingsStore.getState().settings.editor.softWrap));
   const softWrapRef = useRef(softWrap);
   softWrapRef.current = softWrap;
   // 捕获器读取最新名称和选项，避免闭包停留在初次渲染的状态。
@@ -340,40 +355,47 @@ export function TextDiffView({ docKey }: { docKey: string }) {
       });
     };
 
-    // 中缝拖拽：按住中缝（按钮之外区域）左右移动调整分栏；双击复位为左右平分
-    const startResize = (e: MouseEvent) => {
+    // 中缝拖拽：统一使用 Pointer Events 兼容鼠标与触屏调整左右分栏；双击复位为左右平分
+    const startResize = (e: PointerEvent) => {
       e.preventDefault();
       const bar = chunkBarRef.current;
       const row = bar?.parentElement as HTMLElement | null;
       if (!bar || !row) return;
+      bar.setPointerCapture?.(e.pointerId);
       bar.classList.add('nb-diff-resizing');
       const prevCursor = document.body.style.cursor;
       const prevUserSelect = document.body.style.userSelect;
       document.body.style.cursor = 'col-resize';
       document.body.style.userSelect = 'none';
-      const handleMove = (moveEvent: MouseEvent) => {
+      const handleMove = (moveEvent: PointerEvent) => {
         const rect = row.getBoundingClientRect();
-        // 左侧宽度 = 鼠标位置减去中缝一半（以中缝中心线为界），限制在 20%~80%
+        // 左侧宽度 = 指针位置减去中缝一半（以中缝中心线为界），限制在 20%~80%
         const usable = Math.max(1, rect.width - CHUNK_BAR_WIDTH);
         const leftPx = moveEvent.clientX - rect.left - CHUNK_BAR_WIDTH / 2;
         const clamped = Math.max(usable * 0.2, Math.min(usable * 0.8, leftPx));
         stage.style.setProperty('--nb-diff-left', `${Math.round(clamped)}px`);
       };
-      const handleUp = () => {
+      const handleUp = (upEvent: PointerEvent) => {
+        if (bar.hasPointerCapture?.(upEvent.pointerId)) {
+          bar.releasePointerCapture(upEvent.pointerId);
+        }
         bar.classList.remove('nb-diff-resizing');
         document.body.style.cursor = prevCursor;
         document.body.style.userSelect = prevUserSelect;
-        window.removeEventListener('mousemove', handleMove);
-        window.removeEventListener('mouseup', handleUp);
+        bar.removeEventListener('pointermove', handleMove);
+        bar.removeEventListener('pointerup', handleUp);
+        bar.removeEventListener('pointercancel', handleUp);
       };
-      window.addEventListener('mousemove', handleMove);
-      window.addEventListener('mouseup', handleUp);
+      bar.addEventListener('pointermove', handleMove);
+      bar.addEventListener('pointerup', handleUp);
+      bar.addEventListener('pointercancel', handleUp);
     };
 
-    // 中缝按钮层：插入两个编辑器之间，mousedown 事件委托（按钮=采用；按钮外=拖拽分栏）
+    // 中缝按钮层：插入两个编辑器之间，pointerdown 事件委托（按钮=采用；按钮外=拖拽分栏）
     const bar = document.createElement('div');
     bar.className = 'nb-diff-chunkbar';
-    const handleBarMouseDown = (e: MouseEvent) => {
+    const handleBarPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       const target = e.target as HTMLElement;
       const group = target.closest('.nb-diff-chunkbtns') as HTMLElement | null;
       if (group) {
@@ -388,7 +410,7 @@ export function TextDiffView({ docKey }: { docKey: string }) {
       // 双击复位为默认左右平分（CSS 里的变量默认值）
       stage.style.removeProperty('--nb-diff-left');
     };
-    bar.addEventListener('mousedown', handleBarMouseDown);
+    bar.addEventListener('pointerdown', handleBarPointerDown);
     bar.addEventListener('dblclick', handleBarDblClick);
     chunkBarRef.current = bar;
     const editorsRow = mv.dom.firstElementChild;
@@ -441,7 +463,7 @@ export function TextDiffView({ docKey }: { docKey: string }) {
       resizeObserver?.disconnect();
       mv.a.dom.removeEventListener('mousedown', sideAMouseDown);
       mv.b.dom.removeEventListener('mousedown', sideBMouseDown);
-      bar.removeEventListener('mousedown', handleBarMouseDown);
+      bar.removeEventListener('pointerdown', handleBarPointerDown);
       bar.removeEventListener('dblclick', handleBarDblClick);
       bar.remove();
       chunkBarRef.current = null;

@@ -744,6 +744,7 @@ export function OutlinerEditor({ root, onChange, searchHighlight, docKey }: Outl
   return (
     <div
       ref={containerRef}
+      className="nb-outliner-container"
       onPointerMove={handlePointerMove}
       style={{
         width: '100%',
@@ -772,7 +773,7 @@ export function OutlinerEditor({ root, onChange, searchHighlight, docKey }: Outl
           const isRoot = item.depth === 0;
           // 概要主题行：不能拖动、没有同级，Enter 新增子要点
           const isSummaryRow = Boolean(item.summary);
-          const paddingLeft = item.depth * 28;
+          const paddingLeft = item.depth * (IS_MOBILE_UI ? 18 : 28);
           const isTarget = dropTarget?.targetId === item.node.id;
           const dropPos = isTarget ? dropTarget?.pos : null;
           const isInsideTarget = isTarget && dropPos === 'inside';
@@ -1062,6 +1063,7 @@ export function OutlinerEditor({ root, onChange, searchHighlight, docKey }: Outl
                   }}
                   style={{
                     flex: 1,
+                    minWidth: 0,
                     border: 'none',
                     outline: 'none',
                     color: isRoot ? 'var(--editor-heading, #0f172a)' : 'var(--editor-text, #1e293b)',

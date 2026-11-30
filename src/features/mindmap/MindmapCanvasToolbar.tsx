@@ -2,27 +2,28 @@
 // 供独立 .mindmap 文件编辑器与 Markdown 内嵌思维导图块共用：
 // 统一缩放、重置节点宽度、概要/外框/联系线插入、布局/连线/配色切换、导入与导出交互与样式
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Braces,
   ChevronDown,
   Download,
   FileText,
   Image as ImageIcon,
+  MoreHorizontal,
   MoveHorizontal,
   Network,
-  RotateCcw,
   Spline,
   SquareDashed,
   Upload,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import type { MindmapEdgeStyle, MindmapLayout } from './mindmapTypes';
 import type { MindmapSelectionInfo } from './MindmapRenderer';
 import type { MindmapImageFormat } from './mindmapImageExport';
 import { Dropdown, DropdownItem, MindmapStyleControls } from './MindmapStyleControls';
+import { SplitZoomControl } from '../diagram-preview/SplitZoomControl';
 import { Tooltip } from '../../components/Tooltip';
+import { IS_MOBILE_UI } from '../../core/platform';
+import { useLayoutStore } from '../../stores/layoutStore';
 import { showToast } from '../../stores/toastStore';
 
 export interface MindmapCanvasToolbarProps {
@@ -98,13 +99,58 @@ export function MindmapCanvasToolbar({
   className,
 }: MindmapCanvasToolbarProps) {
   const [exportOpen, setExportOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
+  const compactMode = useLayoutStore((s) => s.compactMode);
+  // 移动端先按视口宽度初始化，避免竖屏首帧闪烁多行工具栏
+  const [toolbarWidth, setToolbarWidth] = useState<number>(() =>
+    IS_MOBILE_UI && typeof window !== 'undefined' ? window.innerWidth : 0,
+  );
+
+  useEffect(() => {
+    const el = toolbarRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(([entry]) => {
+      const w = entry?.contentRect.width ?? 0;
+      if (w > 0) setToolbarWidth(w);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // 窄屏竖屏（< 640px）或桌面极窄模式：缩放与次级操作收进弹层，保留单行顶栏
+  const isCompact = compactMode || (toolbarWidth > 0 && toolbarWidth < 640);
+  const isTightRow = !isCompact && IS_MOBILE_UI && toolbarWidth > 0 && toolbarWidth < 900;
 
   // 概要 / 外框需选中非中心主题的节点；联系线需恰好选中一个节点
   const canAddRange = selection.nodeIds.length > 0 && !selection.includesRoot;
   const canConnect = selection.nodeIds.length === 1;
 
+  const resetWidthButton = (
+    <Tooltip
+      content={hasCustomWidths ? '重置全部节点宽度' : '没有手动调整过宽度的节点'}
+      side="bottom"
+      sideOffset={4}
+    >
+      <button
+        type="button"
+        className="nb-editor-icon-btn"
+        onClick={onResetAllWidths}
+        disabled={!hasCustomWidths}
+        aria-label="重置全部节点宽度"
+        style={{ opacity: hasCustomWidths ? 1 : 0.4, cursor: hasCustomWidths ? 'pointer' : 'default' }}
+      >
+        <MoveHorizontal size={13} />
+      </button>
+    </Tooltip>
+  );
+
+  const hasMoreItems = !readOnly;
+
   return (
     <div
+      ref={toolbarRef}
       className={className ? `nb-editor-topbar ${className}` : 'nb-editor-topbar'}
       style={{
         height: 40,
@@ -112,77 +158,45 @@ export function MindmapCanvasToolbar({
         display: hidden ? 'none' : 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        padding: '0 14px',
+        padding: isCompact ? '0 8px' : isTightRow ? '0 10px' : '0 14px',
         borderBottom: '1px solid var(--editor-border, #e2e8f0)',
         background: 'var(--editor-surface, #f8fafc)',
         userSelect: 'none',
         fontSize: 12,
       }}
     >
+      {/* 隐藏的文件导入控件：桌面直接按钮与窄屏菜单共用 */}
+      {!readOnly && (
+        <input
+          ref={importInputRef}
+          type="file"
+          accept=".xmind,.md,.markdown"
+          style={{ display: 'none' }}
+          onChange={onImportFile}
+        />
+      )}
+
       {/* 左侧插槽 */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>{leftSlot}</div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: isCompact ? 4 : 8 }}>{leftSlot}</div>
 
       {/* 右侧：缩放、结构插入、样式切换、附加按钮与导入导出 */}
-      <div className="nb-mindmap-topbar-actions" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+      <div
+        className="nb-mindmap-topbar-actions"
+        style={{ display: 'flex', alignItems: 'center', gap: isCompact ? 4 : isTightRow ? 6 : 10 }}
+      >
         {showCanvasControls && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginRight: readOnly ? 0 : 6 }}>
-            <Tooltip content="缩小画布" side="bottom" sideOffset={4}>
-              <button
-                type="button"
-                className="nb-editor-icon-btn nb-mindmap-zoom-btn"
-                onClick={() => onZoomChange((z) => Math.max(0.2, z - 0.15))}
-                aria-label="缩小画布"
-              >
-                <ZoomOut size={15} />
-              </button>
-            </Tooltip>
-            {/* 缩放百分比：等宽数字避免缩放时宽度抖动 */}
-            <span style={{ fontSize: 12, minWidth: 36, textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
-              {Math.round(zoom * 100)}%
-            </span>
-            <Tooltip content="放大画布" side="bottom" sideOffset={4}>
-              <button
-                type="button"
-                className="nb-editor-icon-btn nb-mindmap-zoom-btn"
-                onClick={() => onZoomChange((z) => Math.min(3, z + 0.15))}
-                aria-label="放大画布"
-              >
-                <ZoomIn size={15} />
-              </button>
-            </Tooltip>
-            <Tooltip content="复位 100%" side="bottom" sideOffset={4}>
-              <button
-                type="button"
-                className="nb-editor-icon-btn nb-mindmap-zoom-btn"
-                onClick={onResetZoom}
-                aria-label="复位 100%"
-              >
-                <RotateCcw size={13} />
-              </button>
-            </Tooltip>
-            {!readOnly && (
-              <Tooltip
-                content={hasCustomWidths ? '重置全部节点宽度' : '没有手动调整过宽度的节点'}
-                side="bottom"
-                sideOffset={4}
-              >
-                <button
-                  type="button"
-                  className="nb-editor-icon-btn"
-                  onClick={onResetAllWidths}
-                  disabled={!hasCustomWidths}
-                  aria-label="重置全部节点宽度"
-                  style={{ opacity: hasCustomWidths ? 1 : 0.4, cursor: hasCustomWidths ? 'pointer' : 'default' }}
-                >
-                  <MoveHorizontal size={13} />
-                </button>
-              </Tooltip>
-            )}
-          </div>
+          <SplitZoomControl
+            zoom={zoom}
+            compact={isCompact}
+            onZoomOut={() => onZoomChange((z) => Math.max(0.2, z - 0.15))}
+            onZoomIn={() => onZoomChange((z) => Math.min(3, z + 0.15))}
+            onReset={onResetZoom}
+            extraButton={!readOnly ? resetWidthButton : undefined}
+          />
         )}
 
-        {/* 插入概要 / 外框 / 联系线（仅导图模式且可编辑，作用于选中的节点） */}
-        {showCanvasControls && !readOnly && (
+        {/* 插入概要 / 外框 / 联系线（宽屏直接展示，窄屏收进更多菜单） */}
+        {showCanvasControls && !readOnly && !isCompact && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
             <Tooltip content="为选中节点添加概要（Shift / Ctrl 多选同层节点，可跨父节点）" side="bottom" sideOffset={4}>
               <button
@@ -237,23 +251,83 @@ export function MindmapCanvasToolbar({
           />
         )}
 
-        {/* 扩展操作区（独立编辑器：沉浸阅读；Markdown 嵌入块：全屏编辑） */}
+        {/* 扩展操作区（独立编辑器桌面端：沉浸阅读；Markdown 嵌入块：全屏编辑） */}
         {extraActions}
 
-        {/* 导入：XMind 或 Markdown 大纲 */}
-        {!readOnly && (
+        {/* 宽屏直接展示「导入」；窄屏将结构插入与导入收进「更多工具」菜单 */}
+        {!isCompact && !readOnly && (
           <Tooltip content="导入 XMind 或 Markdown 文件" side="bottom" sideOffset={4}>
-            <label className="nb-editor-toolbar-btn">
+            <button
+              type="button"
+              className="nb-editor-toolbar-btn"
+              onClick={() => importInputRef.current?.click()}
+            >
               <Upload size={13} />
               <span>导入</span>
-              <input
-                type="file"
-                accept=".xmind,.md,.markdown"
-                style={{ display: 'none' }}
-                onChange={onImportFile}
-              />
-            </label>
+            </button>
           </Tooltip>
+        )}
+
+        {isCompact && hasMoreItems && (
+          <Dropdown
+            open={moreOpen}
+            onOpenChange={setMoreOpen}
+            menuStyle={{ minWidth: 164 }}
+            trigger={
+              <Tooltip content="更多工具" side="bottom" sideOffset={4}>
+                <button
+                  type="button"
+                  className="nb-editor-icon-btn"
+                  aria-label="更多工具"
+                  aria-expanded={moreOpen}
+                >
+                  <MoreHorizontal size={15} />
+                </button>
+              </Tooltip>
+            }
+          >
+            {showCanvasControls && (
+              <>
+                <DropdownItem
+                  onClick={() => {
+                    setMoreOpen(false);
+                    runInsert(canAddRange, '先选中一个或多个同层节点（中心主题除外）', onAddSummary);
+                  }}
+                >
+                  <Braces size={14} style={{ opacity: canAddRange ? 1 : 0.45 }} />
+                  <span style={{ opacity: canAddRange ? 1 : 0.6 }}>添加概要</span>
+                </DropdownItem>
+                <DropdownItem
+                  onClick={() => {
+                    setMoreOpen(false);
+                    runInsert(canAddRange, '先选中一个或多个同层节点（中心主题除外）', onAddBoundary);
+                  }}
+                >
+                  <SquareDashed size={14} style={{ opacity: canAddRange ? 1 : 0.45 }} />
+                  <span style={{ opacity: canAddRange ? 1 : 0.6 }}>添加外框</span>
+                </DropdownItem>
+                <DropdownItem
+                  onClick={() => {
+                    setMoreOpen(false);
+                    runInsert(canConnect, '先选中一个起点节点', onStartConnect);
+                  }}
+                >
+                  <Spline size={14} style={{ opacity: canConnect ? 1 : 0.45 }} />
+                  <span style={{ opacity: canConnect ? 1 : 0.6 }}>添加联系线</span>
+                </DropdownItem>
+                <div style={{ height: 1, margin: '4px 6px', background: 'var(--editor-border, #e2e8f0)' }} />
+              </>
+            )}
+            <DropdownItem
+              onClick={() => {
+                setMoreOpen(false);
+                importInputRef.current?.click();
+              }}
+            >
+              <Upload size={14} />
+              <span>导入 XMind / MD</span>
+            </DropdownItem>
+          </Dropdown>
         )}
 
         {/* 导出：XMind / Markdown / PNG / JPG */}

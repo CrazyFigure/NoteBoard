@@ -27,6 +27,7 @@ import { MarkdownToolbar } from '../features/toolbar/MarkdownToolbar';
 import { CodeToolbar } from '../features/toolbar/CodeToolbar';
 import { saveAs, saveDocument } from '../features/editor-code/orchestration/saveDocument';
 import { getEditorCapabilities } from '../core/editor/editorRegistry';
+import { resolveEditorKind } from '../features/editor-host/editorLoaders';
 import { useSearchStore } from '../stores/searchStore';
 import { useLayoutStore } from '../stores/layoutStore';
 import { useWindowStore, type Tab } from '../stores/windowStore';
@@ -66,8 +67,15 @@ export function MobileEditorPage({ activeTab, activeEditor, getMarkdownEditorRea
   const [switcherOpen, setSwitcherOpen] = useState(false);
 
   const isMarkdown = activeTab?.kind === 'markdown';
-  // 恢复标签正文加载中不算文本视图：编辑器未挂载，未知扩展名的 kind 也只是按路径暂推断
-  const isTextual = !!activeTab && (activeTab.kind === 'markdown' || activeTab.kind === 'code') && activeTab.toolKind !== 'textdiff' && !activeTab.lazySource;
+  // 按真实编辑器入口区分：HTML / Mermaid / PlantUML / 信息图虽归为 kind='code'，但有独立分屏工具栏，不挂底部的通用 CodeToolbar
+  const editorKind = activeTab && !activeTab.lazySource ? resolveEditorKind(activeTab) : null;
+  const supportsSearch =
+    editorKind === 'markdown' ||
+    editorKind === 'code' ||
+    editorKind === 'diagram' ||
+    editorKind === 'infographic' ||
+    editorKind === 'html';
+  const showFormatBar = editorKind === 'markdown' || editorKind === 'code';
   const isVisible = page === 'editor' && !!activeTab;
   // 画板演示模式：隐藏顶栏与格式栏，画布独占屏幕
   const boardPresentationMode = useLayoutStore((s) => s.boardPresentationMode);
@@ -96,7 +104,7 @@ export function MobileEditorPage({ activeTab, activeEditor, getMarkdownEditorRea
     if (supportsReadingMode(activeTab)) {
       moreActions.push({ key: 'reading', label: '沉浸阅读', icon: <BookOpen size={18} />, onSelect: () => requestReadingMode(true) });
     }
-    if (isTextual) {
+    if (supportsSearch) {
       moreActions.push({ key: 'search', label: '查找与替换', icon: <Search size={18} />, onSelect: openSearch });
     }
     if (activeTab.toolKind !== 'textdiff') {
@@ -122,7 +130,7 @@ export function MobileEditorPage({ activeTab, activeEditor, getMarkdownEditorRea
   }
 
   let formatBar: ReactNode = null;
-  if (activeTab && isTextual) {
+  if (activeTab && showFormatBar) {
     formatBar = activeTab.kind === 'markdown'
       ? <MarkdownToolbar docKey={activeTab.key} editor={activeEditor} viewMode={activeTab.viewMode} />
       : <CodeToolbar docKey={activeTab.key} language={activeTab.language} />;

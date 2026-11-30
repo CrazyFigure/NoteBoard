@@ -304,11 +304,12 @@ export function Dropdown({
     return () => document.removeEventListener('mousedown', handlePointerDown);
   }, [open, onOpenChange]);
 
-  // 窄屏（移动端 / 极窄窗口 / 嵌套窄容器）防溢出：将越出左右视口边缘 8px 的菜单水平夹回可视区域
+  // 窄屏（移动端 / 极窄窗口 / 嵌套窄容器）防溢出：水平夹回视口，纵向按可用高度限制并滚动（防止手机横屏菜单底部被裁切）
   useLayoutEffect(() => {
     const el = menuRef.current;
     if (!open || !el) return;
     el.style.transform = '';
+    el.style.maxHeight = '';
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0) return;
     const viewportWidth = window.innerWidth;
@@ -322,6 +323,8 @@ export function Dropdown({
     if (shift !== 0) {
       el.style.transform = `translateX(${Math.round(shift)}px)`;
     }
+    const maxHeight = Math.max(160, window.innerHeight - rect.top - 10);
+    el.style.maxHeight = `${Math.floor(maxHeight)}px`;
   }, [open]);
 
   return (
@@ -339,6 +342,8 @@ export function Dropdown({
             right: 0,
             minWidth: 160,
             maxWidth: 'calc(100vw - 24px)',
+            overflowY: 'auto',
+            overscrollBehavior: 'contain',
             padding: 4,
             background: 'var(--editor-surface, #ffffff)',
             border: '1px solid var(--editor-border, #e2e8f0)',

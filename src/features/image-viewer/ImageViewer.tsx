@@ -25,7 +25,7 @@ import {
 import { convertFileSrc } from '@tauri-apps/api/core';
 import * as ipc from '../../core/ipc/commands';
 import { extFromPath } from '../../core/docKind';
-import { IS_NATIVE_MOBILE } from '../../core/platform';
+import { IS_MOBILE_UI } from '../../core/platform';
 import { showToast } from '../../stores/toastStore';
 import { copyImageLocation, copyImageToClipboard, describeError } from './imageClipboard';
 import { Tooltip } from '../../components/Tooltip';
@@ -138,8 +138,14 @@ export function ImageViewer({ docKey, filePath, fileName, fileSize }: ImageViewe
     return dispose;
   }, [docKey]);
 
-  // 拖拽相关
+  // 拖拽平移与双指捏合缩放状态
   const [isDragging, setIsDragging] = useState(false);
+  const scaleRef = useRef(scale);
+  scaleRef.current = scale;
+  const translateRef = useRef(translate);
+  translateRef.current = translate;
+  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchRef = useRef<{ dist: number; scale: number } | null>(null);
   const dragStartRef = useRef<{ startX: number; startY: number; initTx: number; initTy: number }>({
     startX: 0,
     startY: 0,
@@ -243,31 +249,78 @@ export function ImageViewer({ docKey, filePath, fileName, fileSize }: ImageViewe
     });
   };
 
-  // 拖拽平移事件处理
-  const handleMouseDown = (e: React.MouseEvent) => {
-    if (e.button !== 0 && e.button !== 1) return; // 仅响应左键与中键拖拽
+  // 统一指针拖拽平移与移动端双指捏合缩放（兼容鼠标左/中键、触控单指平移与双指缩放）
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return;
     e.preventDefault();
-    setIsDragging(true);
-    dragStartRef.current = {
-      startX: e.clientX,
-      startY: e.clientY,
-      initTx: translate.x,
-      initTy: translate.y,
-    };
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+
+    if (pointersRef.current.size === 1) {
+      pinchRef.current = null;
+      setIsDragging(true);
+      dragStartRef.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        initTx: translateRef.current.x,
+        initTy: translateRef.current.y,
+      };
+    } else if (pointersRef.current.size === 2) {
+      const [p1, p2] = Array.from(pointersRef.current.values());
+      const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      if (dist > 0) {
+        pinchRef.current = { dist, scale: scaleRef.current };
+      }
+      setIsDragging(false);
+    }
   };
 
-  const handleMouseMove = (e: React.MouseEvent) => {
-    if (!isDragging) return;
-    const dx = e.clientX - dragStartRef.current.startX;
-    const dy = e.clientY - dragStartRef.current.startY;
-    setTranslate({
-      x: dragStartRef.current.initTx + dx,
-      y: dragStartRef.current.initTy + dy,
-    });
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!pointersRef.current.has(e.pointerId)) return;
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pointersRef.current.size === 2 && pinchRef.current) {
+      const [p1, p2] = Array.from(pointersRef.current.values());
+      const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      if (dist > 0) {
+        const nextScale = Math.min(Math.max(pinchRef.current.scale * (dist / pinchRef.current.dist), 0.05), 20);
+        setScale(Number(nextScale.toFixed(3)));
+      }
+      return;
+    }
+
+    if (pointersRef.current.size === 1 && isDragging) {
+      const dx = e.clientX - dragStartRef.current.startX;
+      const dy = e.clientY - dragStartRef.current.startY;
+      setTranslate({
+        x: dragStartRef.current.initTx + dx,
+        y: dragStartRef.current.initTy + dy,
+      });
+    }
   };
 
-  const handleMouseUp = () => {
-    setIsDragging(false);
+  const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!pointersRef.current.has(e.pointerId)) return;
+    pointersRef.current.delete(e.pointerId);
+    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    if (pointersRef.current.size < 2) {
+      pinchRef.current = null;
+    }
+    if (pointersRef.current.size === 1) {
+      // 双指松开剩单指时重设拖拽基准，防止位置跳变
+      const [rest] = Array.from(pointersRef.current.values());
+      dragStartRef.current = {
+        startX: rest.x,
+        startY: rest.y,
+        initTx: translateRef.current.x,
+        initTy: translateRef.current.y,
+      };
+      setIsDragging(true);
+    } else if (pointersRef.current.size === 0) {
+      setIsDragging(false);
+    }
   };
 
   // 复制图片位图到系统剪贴板。
@@ -334,14 +387,13 @@ export function ImageViewer({ docKey, filePath, fileName, fileSize }: ImageViewe
         userSelect: 'none',
         ...getBgStyle(),
       }}
-      onMouseUp={handleMouseUp}
-      onMouseLeave={handleMouseUp}
     >
       {/* 沉浸阅读：退出按钮 */}
       {isReading && <ReadingModeOverlay onExit={exitReading} />}
 
       {/* 顶部悬浮控制工具栏 */}
       <div
+        className="nb-image-toolbar"
         style={{
           position: 'absolute',
           top: 14,
@@ -508,7 +560,7 @@ export function ImageViewer({ docKey, filePath, fileName, fileSize }: ImageViewe
         </Tooltip>
 
         {/* 在文件管理器中定位（移动端没有可定位文件的系统文件管理器） */}
-        {!IS_NATIVE_MOBILE && (
+        {!IS_MOBILE_UI && (
           <Tooltip content="在文件管理器中定位" side="bottom" sideOffset={6}>
             <button
               type="button"
@@ -553,11 +605,14 @@ export function ImageViewer({ docKey, filePath, fileName, fileSize }: ImageViewe
           justifyContent: 'center',
           overflow: 'hidden',
           cursor: isDragging ? 'grabbing' : 'grab',
+          touchAction: 'none',
           position: 'relative',
         }}
         onWheel={handleWheel}
-        onMouseDown={handleMouseDown}
-        onMouseMove={handleMouseMove}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUpOrCancel}
+        onPointerCancel={handlePointerUpOrCancel}
         onDoubleClick={fitToWindow}
       >
         {loadError ? (
@@ -621,6 +676,7 @@ export function ImageViewer({ docKey, filePath, fileName, fileSize }: ImageViewe
 
       {/* 底部优雅信息条 */}
       <div
+        className="nb-image-statusbar"
         style={{
           height: 28,
           background: 'var(--statusbar-bg, var(--editor-surface))',
@@ -636,7 +692,7 @@ export function ImageViewer({ docKey, filePath, fileName, fileSize }: ImageViewe
         }}
       >
         {/* 左侧：格式标签与文件名 */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
           <span
             style={{
               padding: '1px 6px',
@@ -646,12 +702,14 @@ export function ImageViewer({ docKey, filePath, fileName, fileSize }: ImageViewe
               fontWeight: 600,
               fontSize: 10,
               letterSpacing: '0.5px',
+              flexShrink: 0,
             }}
           >
             {ext}
           </span>
           <Tooltip content={name} side="top" sideOffset={4}>
             <span
+              className="nb-image-statusbar-name"
               style={{
                 maxWidth: 240,
                 overflow: 'hidden',
@@ -665,13 +723,13 @@ export function ImageViewer({ docKey, filePath, fileName, fileSize }: ImageViewe
         </div>
 
         {/* 右侧：分辨率、宽高比、大小与缩放率 */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+        <div className="nb-image-statusbar-meta" style={{ display: 'flex', alignItems: 'center', gap: 14, flexShrink: 0 }}>
           {naturalSize && (
             <>
               <span>
                 {naturalSize.width} × {naturalSize.height} px
               </span>
-              <span>{getAspectRatio(naturalSize.width, naturalSize.height)}</span>
+              <span className="nb-image-statusbar-ratio">{getAspectRatio(naturalSize.width, naturalSize.height)}</span>
             </>
           )}
           {fileSize !== undefined && fileSize > 0 && <span>{formatFileSize(fileSize)}</span>}

@@ -208,6 +208,13 @@
   background: var(--editor-accent, #3b82f6);
 }
 
+/* 图表预览 SVG 自适应容器宽度，避免窄屏竖屏下撑出画布 */
+.nb-diagram-preview-svg svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
 /* 图片查看器悬浮工具栏的无边框图标按钮 */
 .nb-image-toolbar-btn {
   display: flex;

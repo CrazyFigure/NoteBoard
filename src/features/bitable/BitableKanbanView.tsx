@@ -470,6 +470,7 @@ export function BitableKanbanView({
 
       {/* 看板泳道列表 */}
       <div
+        className="nb-bitable-kanban-board"
         style={{
           flex: 1,
           display: 'flex',
@@ -487,6 +488,7 @@ export function BitableKanbanView({
           return (
           <div
             key={lane.id}
+            className="nb-bitable-kanban-lane"
             ref={(el) => {
               if (el) laneRefs.current.set(lane.id, el);
               else laneRefs.current.delete(lane.id);
@@ -1034,6 +1036,7 @@ export function BitableKanbanView({
         {/* 新增分组泳道：在以单选或多选列为分组依据时可用 */}
         {isOptionGroup && onAddGroupOption && (
           <div
+            className="nb-bitable-kanban-add"
             style={{
               width: 200,
               minWidth: 200,
@@ -1069,6 +1072,7 @@ export function BitableKanbanView({
         {/* 未分类泳道 */}
         {unclassifiedRows.length > 0 && (
           <div
+            className="nb-bitable-kanban-lane"
             style={{
               width: 280,
               minWidth: 280,

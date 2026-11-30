@@ -3,7 +3,7 @@
 // 布局与交互对齐 Mermaid 图表编辑器；完整效果（含脚本）可一键交给系统浏览器打开
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import '../../styles/canvasEditors.css';
 import { EditorView, keymap, lineNumbers, highlightActiveLineGutter } from '@codemirror/view';
 import { EditorState, Compartment } from '@codemirror/state';
@@ -12,7 +12,6 @@ import { defaultKeymap, historyKeymap, history } from '@codemirror/commands';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { Columns, Code2, Eye, Globe, ExternalLink, RotateCw, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { useDocumentStore } from '../../stores/documentStore';
-import { useLayoutStore } from '../../stores/layoutStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useWindowStore } from '../../stores/windowStore';
 import { showToast } from '../../stores/toastStore';
@@ -21,6 +20,7 @@ import { takeReadingViewState } from '../session/editorSuspension';
 import { restoreSplitReadingPosition } from '../reading/restoreTextPosition';
 import { registerEditorCapabilities } from '../../core/editor/editorRegistry';
 import { createSplitEditorCapabilities } from '../diagram-preview/splitEditorCapabilities';
+import { useSplitPaneLayout } from '../diagram-preview/useSplitPaneLayout';
 import { scheduleAutoSave } from '../session/documentSession';
 import { saveDocument } from '../editor-code/orchestration/saveDocument';
 import { Tooltip } from '../../components/Tooltip';
@@ -32,7 +32,7 @@ import { loadLanguageExtension } from '../editor-code/languages';
 import { nbSyntaxHighlighting } from '../editor-code/highlightStyle';
 import { handleLinkClick, resolveRelativeDocPath } from '../editor-md/linkHandler';
 import * as ipc from '../../core/ipc/commands';
-import { IS_NATIVE_MOBILE, IS_WEB } from '../../core/platform';
+import { IS_MOBILE_UI, IS_NATIVE_MOBILE, IS_WEB } from '../../core/platform';
 import { ReadingModeOverlay } from '../reading/ReadingModeOverlay';
 import { requestReadingMode, useIsReading } from '../reading/readingMode';
 import { buildHtmlPreviewDocument, type HtmlPreviewEnv } from './htmlPreview';
@@ -46,11 +46,8 @@ type LayoutMode = 'split' | 'code' | 'preview';
 /** 输入停顿多久后刷新预览（每次刷新都会重新加载 iframe） */
 const PREVIEW_DEBOUNCE_MS = 300;
 
-/** 编辑区窄于该宽度时分屏改为上下堆叠 */
-const STACK_BELOW_WIDTH = 640;
-
-/** 只有桌面端能把文件交给系统浏览器；网页端与移动端始终在应用内预览 */
-const CAN_OPEN_IN_BROWSER = !IS_WEB && !IS_NATIVE_MOBILE;
+/** 只有桌面端能把文件交给系统浏览器；网页端与移动端（含桌面移动调试模式）始终在应用内预览 */
+const CAN_OPEN_IN_BROWSER = !IS_WEB && !IS_NATIVE_MOBILE && !IS_MOBILE_UI;
 
 /** 预览中需要转交应用处理的快捷键（iframe 获得焦点时按键不会冒泡到主窗口） */
 function shouldForwardKey(event: KeyboardEvent): boolean {
@@ -91,30 +88,20 @@ export function HtmlSplitEditor({ docKey }: HtmlSplitEditorProps) {
   const [layoutMode, setLayoutMode] = useState<LayoutMode>('split');
   // 沉浸阅读只显示预览，工具栏与源码栏隐藏（不改动用户选择的布局）
   const isReading = useIsReading(docKey);
-  const paneMode: LayoutMode = isReading ? 'preview' : layoutMode;
-  const previewVisible = paneMode !== 'code';
-  // 极窄模式或编辑区宽度不足（手机、网页窄屏、桌面窄窗口）时左右分栏过窄，
-  // 分屏改为上下堆叠（源码在上、预览在下）
-  const compactMode = useLayoutStore((s) => s.compactMode);
-  const [narrow, setNarrow] = useState(false);
-  const stacked = compactMode || narrow;
   const exitReading = useCallback(() => requestReadingMode(false), []);
-  const [splitRatio, setSplitRatio] = useState<number>(0.5);
-  const [isResizing, setIsResizing] = useState<boolean>(false);
   const splitContainerRef = useRef<HTMLDivElement>(null);
-
-  // 监听编辑区宽度决定是否堆叠
-  useEffect(() => {
-    const el = splitContainerRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(([entry]) => {
-      // 宽度为 0 表示标签处于隐藏状态，保持原布局
-      const width = entry?.contentRect.width ?? 0;
-      if (width > 0) setNarrow(width < STACK_BELOW_WIDTH);
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
+  const {
+    hideSplit,
+    stacked,
+    paneMode,
+    compactToolbar,
+    splitRatio,
+    isResizing,
+    selectLayoutMode,
+    revealSource,
+    resizerProps,
+  } = useSplitPaneLayout(splitContainerRef, layoutMode, setLayoutMode, isReading);
+  const previewVisible = paneMode !== 'code';
 
   const [source, setSource] = useState<string>(doc?.content ?? '');
   const [srcDoc, setSrcDoc] = useState<string>('');
@@ -147,12 +134,11 @@ export function HtmlSplitEditor({ docKey }: HtmlSplitEditorProps) {
         instanceId: `html-${docKey}`,
         getEditorView: () => editorViewRef.current,
         captureExtra: () => extraStateRef.current,
-        // 纯预览布局隐藏了源码区：搜索时切回双栏，命中项才能被看到
-        revealSource: () => setLayoutMode((mode) => (mode === 'preview' ? 'split' : mode)),
+        revealSource,
       }),
     );
     return dispose;
-  }, [docKey]);
+  }, [docKey, revealSource]);
 
   // 初始化 CodeMirror 6 源码编辑器（仅在切换文档时重建）
   useEffect(() => {
@@ -316,24 +302,6 @@ export function HtmlSplitEditor({ docKey }: HtmlSplitEditorProps) {
     });
   }, [docKey]);
 
-  // 分隔条拖拽调整比例：指针事件统一鼠标与触屏，指针捕获保证划过 iframe 时仍能收到移动事件
-  const handleResizerPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    setIsResizing(true);
-  };
-  const handleResizerPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (!isResizing || !splitContainerRef.current) return;
-    const rect = splitContainerRef.current.getBoundingClientRect();
-    const ratio = stacked ? (e.clientY - rect.top) / rect.height : (e.clientX - rect.left) / rect.width;
-    setSplitRatio(Math.max(0.18, Math.min(0.82, ratio)));
-  };
-  const handleResizerPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-    setIsResizing(false);
-  };
-
   // 交给系统默认浏览器打开：有未保存修改时先保存，浏览器才能看到最新内容
   const openInBrowser = useCallback(async () => {
     const current = useDocumentStore.getState().getDocument(docKey);
@@ -356,8 +324,8 @@ export function HtmlSplitEditor({ docKey }: HtmlSplitEditorProps) {
       <button
         type="button"
         className="nb-editor-pill-btn"
-        data-active={layoutMode === mode}
-        onClick={() => setLayoutMode(mode)}
+        data-active={paneMode === mode}
+        onClick={() => selectLayoutMode(mode)}
         aria-label={tip}
         style={{ padding: '3px 8px', fontSize: 11 }}
       >
@@ -387,7 +355,7 @@ export function HtmlSplitEditor({ docKey }: HtmlSplitEditorProps) {
           display: isReading ? 'none' : 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '0 12px',
+          padding: compactToolbar ? '0 8px' : '0 12px',
           borderBottom: '1px solid var(--editor-border, #e2e8f0)',
           background: 'var(--editor-surface, #f8fafc)',
           userSelect: 'none',
@@ -396,7 +364,7 @@ export function HtmlSplitEditor({ docKey }: HtmlSplitEditorProps) {
         }}
       >
         {/* 左侧：格式标识与布局切换 */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: compactToolbar ? 6 : 12 }}>
           <div className="nb-editor-topbar-title" style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
             <Globe size={16} color="var(--editor-accent, #3b82f6)" />
             <span>HTML 网页</span>
@@ -412,9 +380,9 @@ export function HtmlSplitEditor({ docKey }: HtmlSplitEditorProps) {
               border: '1px solid var(--editor-border, #e2e8f0)',
             }}
           >
-            {layoutButton('split', <Columns size={13} />, '分屏', '双栏分屏')}
-            {layoutButton('code', <Code2 size={13} />, '源码', '仅源码')}
+            {!hideSplit && layoutButton('split', <Columns size={13} />, '分屏', '双栏分屏')}
             {layoutButton('preview', <Eye size={13} />, '预览', '仅预览')}
+            {layoutButton('code', <Code2 size={13} />, '源码', '仅源码')}
           </div>
         </div>
 
@@ -503,11 +471,7 @@ export function HtmlSplitEditor({ docKey }: HtmlSplitEditorProps) {
               className="nb-html-split-sash"
               data-resizing={isResizing}
               data-stacked={stacked}
-              onPointerDown={handleResizerPointerDown}
-              onPointerMove={handleResizerPointerMove}
-              onPointerUp={handleResizerPointerUp}
-              onPointerCancel={handleResizerPointerUp}
-              onDoubleClick={() => setSplitRatio(0.5)}
+              {...resizerProps}
               aria-label="拖拽调节分栏比例，双击复位"
               style={{
                 width: stacked ? '100%' : 8,

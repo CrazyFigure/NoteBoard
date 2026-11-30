@@ -46,7 +46,7 @@ function MetricCardsView({ items }: { items: InfographicItem[] }) {
     <div
       style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))',
         gap: 14,
         width: '100%',
       }}
@@ -232,7 +232,7 @@ function ProcessStepsView({ items }: { items: InfographicItem[] }) {
     <div
       style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(min(170px, 100%), 1fr))',
         gap: 12,
         width: '100%',
         alignItems: 'stretch',
@@ -310,6 +310,8 @@ function FunnelView({ items }: { items: InfographicItem[] }) {
               background: `linear-gradient(135deg, ${c.bg}, ${c.border})`,
               color: '#ffffff',
               display: 'flex',
+              flexWrap: 'wrap',
+              gap: 6,
               alignItems: 'center',
               justifyContent: 'space-between',
               boxShadow: '0 2px 8px rgba(0, 0, 0, 0.06)',
@@ -345,7 +347,7 @@ function ComparisonView({ groups }: { groups: ComparisonGroup[] }) {
     <div
       style={{
         display: 'grid',
-        gridTemplateColumns: `repeat(${groups.length}, 1fr)`,
+        gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
         gap: 14,
         width: '100%',
       }}
@@ -626,7 +628,7 @@ function ChartView({ data }: { data: InfographicData }) {
 
       {/* 系列图例 */}
       {series.length > 1 && (
-        <div style={{ display: 'flex', gap: 14, justifyContent: 'center', fontSize: 11 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, justifyContent: 'center', fontSize: 11 }}>
           {series.map((s, sIdx) => {
             const c = getColor(s.color || (sIdx === 0 ? 'blue' : 'emerald'));
             return (

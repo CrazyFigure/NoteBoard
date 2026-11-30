@@ -14,20 +14,19 @@ import {
   Columns,
   Code2,
   Eye,
-  RotateCcw,
-  ZoomIn,
-  ZoomOut,
   AlertCircle,
   Sparkles,
   ChevronDown,
 } from 'lucide-react';
 import { useDocumentStore } from '../../stores/documentStore';
-import { useLayoutStore } from '../../stores/layoutStore';
 // 🔴 S12：回收能力注册与视图状态恢复
 import { takeReadingViewState } from '../session/editorSuspension';
 import { restoreSplitReadingPosition } from '../reading/restoreTextPosition';
 import { registerEditorCapabilities } from '../../core/editor/editorRegistry';
 import { createSplitEditorCapabilities } from '../diagram-preview/splitEditorCapabilities';
+import { useSplitPaneLayout } from '../diagram-preview/useSplitPaneLayout';
+import { usePreviewPanZoom } from '../diagram-preview/usePreviewPanZoom';
+import { SplitZoomControl } from '../diagram-preview/SplitZoomControl';
 import { useWindowStore } from '../../stores/windowStore';
 import { scheduleAutoSave } from '../session/documentSession';
 import { parseInfographicCode } from './infographicParser';
@@ -62,19 +61,30 @@ export function InfographicSplitEditor({ docKey }: InfographicSplitEditorProps) 
   const [layoutMode, setLayoutMode] = useState<LayoutMode>('split');
   // 沉浸阅读只显示预览，工具栏与源码栏隐藏（不改动用户选择的布局）
   const isReading = useIsReading(docKey);
-  const paneMode: LayoutMode = isReading ? 'preview' : layoutMode;
-  // 极窄模式下左右分栏过窄，分屏改为上下堆叠（源码在上、预览在下）
-  const stacked = useLayoutStore((s) => s.compactMode);
   const exitReading = useCallback(() => requestReadingMode(false), []);
-  const [splitRatio, setSplitRatio] = useState<number>(0.5);
-  const [isResizing, setIsResizing] = useState<boolean>(false);
   const splitContainerRef = useRef<HTMLDivElement>(null);
+  const {
+    hideSplit,
+    stacked,
+    paneMode,
+    compactToolbar,
+    splitRatio,
+    isResizing,
+    selectLayoutMode,
+    revealSource,
+    resizerProps,
+  } = useSplitPaneLayout(splitContainerRef, layoutMode, setLayoutMode, isReading);
 
   const [source, setSource] = useState<string>(doc?.content ?? '');
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [isDragging, setIsDragging] = useState(false);
-  const dragStartRef = useRef({ x: 0, y: 0 });
+  const {
+    zoom,
+    setZoom,
+    pan,
+    setPan,
+    isDragging,
+    resetView,
+    canvasProps,
+  } = usePreviewPanZoom();
 
   const [showTemplateMenu, setShowTemplateMenu] = useState(false);
   const templateMenuRef = useRef<HTMLDivElement>(null);
@@ -107,12 +117,11 @@ export function InfographicSplitEditor({ docKey }: InfographicSplitEditorProps) 
         instanceId,
         getEditorView: () => editorViewRef.current,
         captureExtra: () => extraStateRef.current,
-        // 纯预览布局隐藏了源码区：搜索时切回双栏，命中项才能被看到
-        revealSource: () => setLayoutMode((mode) => (mode === 'preview' ? 'split' : mode)),
+        revealSource,
       }),
     );
     return dispose;
-  }, [docKey]);
+  }, [docKey, revealSource, setPan, setZoom]);
   const languageCompartmentRef = useRef<Compartment>(new Compartment());
 
   // 预览画布根节点：信息图是纯 DOM 渲染，复制/导出时抓取这里的实时快照。
@@ -123,35 +132,11 @@ export function InfographicSplitEditor({ docKey }: InfographicSplitEditorProps) 
   const { data, error } = useMemo(() => parseInfographicCode(source), [source]);
 
   // 只在预览可见且渲染成功时才允许复制/导出
-  const exportReady = layoutMode !== 'code' && !error && !!data && !!previewEl;
+  const exportReady = paneMode !== 'code' && !error && !!data && !!previewEl;
   const exportSource: ChartImageSource | null = exportReady
     ? { kind: 'element', element: previewEl }
     : null;
   const exportFileName = buildExportFileName(doc?.displayName, 'infographic');
-
-  // 处理分隔条鼠标拖拽调整左右分栏比例
-  const handleResizerMouseDown = (e: React.MouseEvent) => {
-    e.preventDefault();
-    setIsResizing(true);
-
-    const handleMouseMove = (moveEvent: MouseEvent) => {
-      if (!splitContainerRef.current) return;
-      const rect = splitContainerRef.current.getBoundingClientRect();
-      const newRatio = stacked
-        ? (moveEvent.clientY - rect.top) / rect.height
-        : (moveEvent.clientX - rect.left) / rect.width;
-      setSplitRatio(Math.max(0.18, Math.min(0.82, newRatio)));
-    };
-
-    const handleMouseUp = () => {
-      setIsResizing(false);
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
-    };
-
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
-  };
 
   // 初始化 CodeMirror 6 源码编辑器（仅在切换文档时重建）
   useEffect(() => {
@@ -270,43 +255,23 @@ export function InfographicSplitEditor({ docKey }: InfographicSplitEditorProps) 
       setDirty(docKey, true);
       setTabDirty(docKey, true);
       setShowTemplateMenu(false);
-      view.focus();
+      // 仅在源码可见时聚焦编辑器，防止竖屏预览下切模板意外弹出系统软键盘
+      if (paneMode !== 'preview') {
+        view.focus();
+      }
     },
-    [docKey, setContent, setDirty, setTabDirty],
+    [docKey, paneMode, setContent, setDirty, setTabDirty],
   );
-
-  // 画布拖拽平移
-  const handleMouseDown = (e: React.MouseEvent) => {
-    if (e.button !== 0) return;
-    setIsDragging(true);
-    dragStartRef.current = { x: e.clientX - pan.x, y: e.clientY - pan.y };
-  };
-
-  const handleMouseMove = (e: React.MouseEvent) => {
-    if (!isDragging) return;
-    setPan({ x: e.clientX - dragStartRef.current.x, y: e.clientY - dragStartRef.current.y });
-  };
-
-  const handleMouseUp = () => setIsDragging(false);
-
-  // 画布滚轮缩放（需按住 Ctrl / Cmd，避免与滚动冲突）
-  const handleWheel = (e: React.WheelEvent) => {
-    if (e.ctrlKey || e.metaKey) {
-      e.preventDefault();
-      const delta = e.deltaY < 0 ? 0.1 : -0.1;
-      setZoom((z) => Math.max(0.2, Math.min(4, z + delta)));
-    }
-  };
 
   // 布局切换按钮统一样式
   const layoutButton = (mode: LayoutMode, icon: React.ReactNode, label: string, title: string) => (
     <Tooltip content={title} side="bottom" sideOffset={4}>
       <button
         type="button"
-        onClick={() => setLayoutMode(mode)}
+        onClick={() => selectLayoutMode(mode)}
         aria-label={title}
         className="nb-ig-layout-btn"
-        data-active={layoutMode === mode ? 'true' : 'false'}
+        data-active={paneMode === mode ? 'true' : 'false'}
       >
         {icon}
         <span>{label}</span>
@@ -402,7 +367,7 @@ export function InfographicSplitEditor({ docKey }: InfographicSplitEditorProps) 
           display: isReading ? 'none' : 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '0 12px',
+          padding: compactToolbar ? '0 8px' : '0 12px',
           borderBottom: '1px solid var(--editor-border, #e2e8f0)',
           background: 'var(--editor-surface, #f8fafc)',
           userSelect: 'none',
@@ -410,7 +375,7 @@ export function InfographicSplitEditor({ docKey }: InfographicSplitEditorProps) 
           color: 'var(--editor-text, #1e293b)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: compactToolbar ? 4 : 12 }}>
           <div className="nb-editor-topbar-title" style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
             <Sparkles size={16} color="#14b8a6" />
             <span>信息图 (.infographic)</span>
@@ -426,9 +391,9 @@ export function InfographicSplitEditor({ docKey }: InfographicSplitEditorProps) 
               border: '1px solid var(--editor-border, #e2e8f0)',
             }}
           >
-            {layoutButton('split', <Columns size={13} />, '分屏', '双栏分屏')}
-            {layoutButton('code', <Code2 size={13} />, '源码', '仅源码')}
+            {!hideSplit && layoutButton('split', <Columns size={13} />, '分屏', '双栏分屏')}
             {layoutButton('preview', <Eye size={13} />, '预览', '仅预览')}
+            {layoutButton('code', <Code2 size={13} />, '源码', '仅源码')}
           </div>
 
           {/* 预设模板填充 */}
@@ -439,9 +404,11 @@ export function InfographicSplitEditor({ docKey }: InfographicSplitEditorProps) 
                 className="nb-ig-icon-btn"
                 onClick={() => setShowTemplateMenu((prev) => !prev)}
                 aria-label="从预设模板填充源码"
+                style={compactToolbar ? { padding: '0 6px', height: 28, fontSize: 11 } : undefined}
               >
                 <Sparkles size={13} />
-                <span>模板</span>
+                {/* 窄屏顶部栏保留图标与下拉箭头，避免挤压缩放与导出按钮换行 */}
+                {!compactToolbar && <span>模板</span>}
                 <ChevronDown size={12} />
               </button>
             </Tooltip>
@@ -453,7 +420,10 @@ export function InfographicSplitEditor({ docKey }: InfographicSplitEditorProps) 
                   top: 'calc(100% + 6px)',
                   left: 0,
                   zIndex: 10000,
-                  minWidth: 220,
+                  minWidth: 210,
+                  maxWidth: 'calc(100vw - 24px)',
+                  maxHeight: '60dvh',
+                  overflowY: 'auto',
                   padding: 4,
                   background: 'var(--editor-surface, #ffffff)',
                   border: '1px solid var(--editor-border, #e2e8f0)',
@@ -506,53 +476,23 @@ export function InfographicSplitEditor({ docKey }: InfographicSplitEditorProps) 
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          {layoutMode !== 'code' && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginRight: 8 }}>
-              <Tooltip content="缩小" side="bottom" sideOffset={4}>
-                <button
-                  type="button"
-                  className="nb-ig-icon-btn"
-                  style={{ padding: '2px 6px' }}
-                  onClick={() => setZoom((z) => Math.max(0.2, z - 0.15))}
-                  aria-label="缩小"
-                >
-                  <ZoomOut size={13} />
-                </button>
-              </Tooltip>
-              <span style={{ fontSize: 11, minWidth: 40, textAlign: 'center' }}>{Math.round(zoom * 100)}%</span>
-              <Tooltip content="放大" side="bottom" sideOffset={4}>
-                <button
-                  type="button"
-                  className="nb-ig-icon-btn"
-                  style={{ padding: '2px 6px' }}
-                  onClick={() => setZoom((z) => Math.min(4, z + 0.15))}
-                  aria-label="放大"
-                >
-                  <ZoomIn size={13} />
-                </button>
-              </Tooltip>
-              <Tooltip content="复位视图" side="bottom" sideOffset={4}>
-                <button
-                  type="button"
-                  className="nb-ig-icon-btn"
-                  style={{ padding: '2px 6px' }}
-                  onClick={() => {
-                    setZoom(1);
-                    setPan({ x: 0, y: 0 });
-                  }}
-                  aria-label="复位视图"
-                >
-                  <RotateCcw size={13} />
-                </button>
-              </Tooltip>
-            </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: compactToolbar ? 4 : 8 }}>
+          {paneMode !== 'code' && (
+            <SplitZoomControl
+              zoom={zoom}
+              compact={compactToolbar}
+              onZoomOut={() => setZoom((z) => Math.max(0.2, z - 0.15))}
+              onZoomIn={() => setZoom((z) => Math.min(4, z + 0.15))}
+              onReset={resetView}
+              buttonClassName="nb-ig-icon-btn"
+            />
           )}
 
           <ChartExportMenu
             action="copy"
             variant="outline"
-            label="复制图片"
+            compact={compactToolbar}
+            label={compactToolbar ? '复制' : '复制图片'}
             source={exportSource}
             fileName={exportFileName}
           />
@@ -560,7 +500,7 @@ export function InfographicSplitEditor({ docKey }: InfographicSplitEditorProps) 
           <ChartExportMenu
             action="download"
             variant="primary"
-            label="导出图片"
+            label={compactToolbar ? '导出' : '导出图片'}
             source={exportSource}
             fileName={exportFileName}
           />
@@ -597,8 +537,10 @@ export function InfographicSplitEditor({ docKey }: InfographicSplitEditorProps) 
         {paneMode === 'split' && (
           <Tooltip content="拖拽调节分栏比例，双击居中复位 (50%)" side="top" sideOffset={6}>
             <div
-              onMouseDown={handleResizerMouseDown}
-              onDoubleClick={() => setSplitRatio(0.5)}
+              className="nb-html-split-sash"
+              data-resizing={isResizing}
+              data-stacked={stacked}
+              {...resizerProps}
               aria-label="拖拽调节分栏比例，双击居中复位 (50%)"
               style={{
                 width: stacked ? '100%' : 8,
@@ -611,13 +553,8 @@ export function InfographicSplitEditor({ docKey }: InfographicSplitEditorProps) 
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
+                touchAction: 'none',
                 transition: 'background 0.15s ease',
-              }}
-              onMouseEnter={(e) => {
-                if (!isResizing) e.currentTarget.style.background = 'var(--toolbar-hover, rgba(59, 130, 246, 0.2))';
-              }}
-              onMouseLeave={(e) => {
-                if (!isResizing) e.currentTarget.style.background = 'transparent';
               }}
             >
               <div
@@ -642,13 +579,10 @@ export function InfographicSplitEditor({ docKey }: InfographicSplitEditorProps) 
             background: 'var(--editor-bg, #ffffff)',
             flexDirection: 'column',
             cursor: isDragging ? 'grabbing' : 'grab',
+            touchAction: 'none',
             flexShrink: 0,
           }}
-          onMouseDown={handleMouseDown}
-          onMouseMove={handleMouseMove}
-          onMouseUp={handleMouseUp}
-          onMouseLeave={handleMouseUp}
-          onWheel={handleWheel}
+          {...canvasProps}
         >
           {error && (
             <div
@@ -677,22 +611,23 @@ export function InfographicSplitEditor({ docKey }: InfographicSplitEditorProps) 
           <div
             style={{
               flex: 1,
+              minHeight: 0,
+              width: '100%',
               display: 'flex',
+              flexDirection: 'column',
               alignItems: 'center',
-              justifyContent: 'center',
               transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
               transformOrigin: 'center center',
               transition: isDragging ? 'none' : 'transform 0.08s ease-out',
               userSelect: 'none',
-              overflow: 'hidden',
             }}
           >
             {data ? (
-              <div ref={setPreviewEl} style={{ width: CANVAS_BASE_WIDTH, maxWidth: '100%', padding: 16 }}>
+              <div ref={setPreviewEl} style={{ width: CANVAS_BASE_WIDTH, maxWidth: '100%', margin: 'auto', padding: compactToolbar ? 12 : 16 }}>
                 <InfographicRenderer data={data} />
               </div>
             ) : (
-              <div style={{ color: 'var(--editor-text-muted, #94a3b8)', fontSize: 13, textAlign: 'center' }}>
+              <div style={{ margin: 'auto', color: 'var(--editor-text-muted, #94a3b8)', fontSize: 13, textAlign: 'center' }}>
                 {error ? '信息图源码有误，请修正后查看' : '在左侧编写信息图源码即可实时预览'}
               </div>
             )}

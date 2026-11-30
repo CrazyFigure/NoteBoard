@@ -3,6 +3,7 @@
 // 提供内存文件系统与启动链路所需的最小命令集；未覆盖的命令返回 null 并打印提示。
 
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
+import { kindFromPath, languageFromPath } from '../core/docKind';
 import { createDefaultBitableDocument, serializeBitableDocument } from '../features/bitable/bitableConverter';
 
 interface MockFile {
@@ -108,6 +109,41 @@ seed(`${WORKSPACE}/产品介绍.html`, `<!DOCTYPE html>
 seed(`${WORKSPACE}/style.css`, `h1 { color: #2563eb; }
 .lead { font-size: 18px; color: #475569; }
 `, 8);
+seed(`${WORKSPACE}/系统架构.mmd`, `flowchart TD
+  A[移动端入口] --> B{视图路由}
+  B -->|竖屏| C[上下分栏布局]
+  B -->|横屏| D[左右分栏布局]
+  C --> E[实时预览渲染]
+  D --> E
+`, 7);
+seed(`${WORKSPACE}/运营指标.infographic`, `type: metric-cards
+title: 产品运营核心指标
+data:
+  - label: 日活跃用户 (DAU)
+    value: "148,290"
+    change: "+14.8%"
+    trend: up
+    color: blue
+    desc: 同比上月增长超预期
+  - label: 核心转化率
+    value: "38.6%"
+    change: "+3.2%"
+    trend: up
+    color: emerald
+    desc: 移动端体验优化带动提升
+  - label: 平均停留时长
+    value: "26.5 min"
+    change: "+1.8%"
+    trend: up
+    color: purple
+    desc: 文档协作与导图使用增长
+  - label: 异常率
+    value: "0.02%"
+    change: "-0.05%"
+    trend: down
+    color: green
+    desc: 客户端稳定性达 99.98%
+`, 6);
 for(const name of ['sample.doc','sample.docx','sample.xls','sample.xlsx','sample.ppt','sample.pptx','sample.pdf','sample.dwg','sample.dxf','sample.epub','sample.note','sample.goodnotes'])seed(`${WORKSPACE}/${name}`,'',10);
 
 let mockFontPackState: 'ready' | 'missing' = 'ready';
@@ -412,25 +448,13 @@ function nameOf(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1);
 }
 
+// 统一复用 docKind 单一真相源，确保 mmd / infographic / puml 等语言映射与后端一致
 function kindOf(name: string): string | null {
-  const ext = name.slice(name.lastIndexOf('.') + 1).toLowerCase();
-  if (ext === 'md' || ext === 'markdown') return 'markdown';
-  if (['excalidraw', 'board', 'canvas'].includes(ext)) return 'board';
-  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext)) return 'image';
-  if (['mindmap', 'xmind'].includes(ext)) return 'mindmap';
-  if (['bitable', 'table'].includes(ext)) return 'bitable';
-  if (['doc','docx','xls','xlsx','ppt','pptx','pdf','dwg','dxf','epub','note','goodnotes'].includes(ext))return 'preview';
-  if (['drawio', 'dio'].includes(ext)) return 'drawio';
-  return 'code';
+  return kindFromPath(name);
 }
 
 function languageOf(name: string): string {
-  const ext = name.slice(name.lastIndexOf('.') + 1).toLowerCase();
-  if (ext === 'md') return 'markdown';
-  if (ext === 'json' || ext === 'excalidraw') return 'json';
-  if (ext === 'sql') return 'sql';
-  if (ext === 'html' || ext === 'htm') return 'html';
-  return 'plaintext';
+  return languageFromPath(name);
 }
 
 function listDir(path: string) {

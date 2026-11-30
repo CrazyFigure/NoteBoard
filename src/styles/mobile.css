@@ -1246,13 +1246,28 @@ html[data-platform='mobile'] body {
  * 桌面版为固定高度单行，手机宽度放不下时左侧分组会被挤压，"思维导图"等按钮文字被折成竖排并裁切。
  * 不用横向滚动：工具栏内有绝对定位的下拉菜单（布局 / 配色 / 模板），滚动容器会把它们裁掉。
  */
+/* 移动端内部编辑器顶栏：页面顶栏已展示文件名，隐藏重复的格式标题，节省整行高度 */
 [data-platform='mobile'] .nb-editor-topbar {
   height: auto !important;
-  min-height: 0 !important;
+  min-height: 40px !important;
   flex-wrap: wrap;
   row-gap: 6px;
   column-gap: 8px;
-  padding: 6px 10px !important;
+  padding: 5px 10px !important;
+}
+
+[data-platform='mobile'] .nb-editor-topbar-title {
+  display: none !important;
+}
+
+[data-platform='mobile'] .nb-html-split-sash[data-stacked='true']::after {
+  content: '';
+  position: absolute;
+  width: 32px;
+  height: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--editor-text-muted, #94a3b8) 45%, transparent);
+  pointer-events: none;
 }
 
 [data-platform='mobile'] .nb-editor-topbar > div {
@@ -1266,6 +1281,70 @@ html[data-platform='mobile'] body {
 [data-platform='mobile'] .nb-editor-topbar span {
   flex-shrink: 0;
   white-space: nowrap;
+}
+
+/* 思维导图模式切换简写（「导图」「大纲」），腾出单行顶栏宽度 */
+[data-platform='mobile'] .nb-mindmap-mode-suffix {
+  display: none;
+}
+
+/* 大纲视图：手机端收窄外边距并防操作按钮挤出屏幕 */
+[data-platform='mobile'] .nb-outliner-container {
+  padding: 16px 12px !important;
+}
+
+[data-platform='mobile'] .nb-outliner-actions {
+  flex-shrink: 0;
+  gap: 2px !important;
+  margin-left: 4px !important;
+}
+
+/* 图片查看器悬浮工具栏与底栏：防止窄屏左右溢出与文件名碰撞 */
+[data-platform='mobile'] .nb-image-toolbar {
+  max-width: calc(100% - 16px);
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+[data-platform='mobile'] .nb-image-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+[data-platform='mobile'] .nb-image-toolbar > * {
+  flex-shrink: 0;
+}
+
+@media (max-width: 599px) {
+  [data-platform='mobile'] .nb-image-statusbar {
+    padding: 0 10px !important;
+    gap: 8px;
+  }
+
+  [data-platform='mobile'] .nb-image-statusbar-name,
+  [data-platform='mobile'] .nb-image-statusbar-ratio {
+    display: none;
+  }
+
+  [data-platform='mobile'] .nb-image-statusbar-meta {
+    gap: 10px !important;
+  }
+
+  /* 看板泳道：竖屏下适应屏幕宽度并留出下一列边缘暗示横向滑动 */
+  [data-platform='mobile'] .nb-bitable-kanban-board {
+    padding: 10px 12px !important;
+    gap: 10px !important;
+  }
+
+  [data-platform='mobile'] .nb-bitable-kanban-lane {
+    width: min(300px, calc(100vw - 44px)) !important;
+    min-width: min(300px, calc(100vw - 44px)) !important;
+  }
+
+  [data-platform='mobile'] .nb-bitable-kanban-add {
+    width: 160px !important;
+    min-width: 160px !important;
+  }
 }
 
 /* ── 多维表格：窄屏 / 横屏工具栏 ── */
@@ -1438,5 +1517,20 @@ html[data-platform='mobile'] body {
     border-bottom-width: 0 !important;
     opacity: 0;
     pointer-events: none;
+  }
+
+  /* 横屏矮视口下看板与图片工具栏同步收紧边距，留出更多内容高度 */
+  [data-platform='mobile'] .nb-bitable-kanban-board {
+    padding: 8px 12px !important;
+    gap: 10px !important;
+  }
+
+  [data-platform='mobile'] .nb-bitable-kanban-lane {
+    width: 260px !important;
+    min-width: 260px !important;
+  }
+
+  [data-platform='mobile'] .nb-image-toolbar {
+    top: 8px !important;
   }
 }

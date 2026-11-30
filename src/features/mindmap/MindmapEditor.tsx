@@ -67,6 +67,7 @@ import { perfMarkEditorInstanceReady } from '../../core/perf/editorReadyMark';
 import { ReadingModeButton } from '../reading/ReadingModeButton';
 import { ReadingModeOverlay } from '../reading/ReadingModeOverlay';
 import { requestReadingMode, useIsReading, useWindowFullscreen } from '../reading/readingMode';
+import { IS_MOBILE_UI } from '../../core/platform';
 import type { EditorCapabilities } from '../../core/editor/editorTypes';
 import {
   createMindmapSearchCapabilities,
@@ -472,7 +473,7 @@ export function MindmapEditor({ docKey }: MindmapEditorProps) {
                 onClick={() => handleSwitchViewMode('mindmap')}
               >
                 <Network size={14} />
-                <span>导图模式</span>
+                <span>导图<span className="nb-mindmap-mode-suffix">模式</span></span>
               </button>
             </Tooltip>
             {/* 大纲模式：以层级列表快速编辑 */}
@@ -484,7 +485,7 @@ export function MindmapEditor({ docKey }: MindmapEditorProps) {
                 onClick={() => handleSwitchViewMode('outliner')}
               >
                 <ListTree size={14} />
-                <span>大纲模式</span>
+                <span>大纲<span className="nb-mindmap-mode-suffix">模式</span></span>
               </button>
             </Tooltip>
           </div>
@@ -507,7 +508,7 @@ export function MindmapEditor({ docKey }: MindmapEditorProps) {
         onExportXmind={() => void handleExportXmind()}
         onExportMarkdown={() => void handleExportMarkdown()}
         onExportImage={(format) => void handleExportImage(format)}
-        extraActions={<ReadingModeButton docKey={docKey} className="nb-editor-icon-btn" />}
+        extraActions={!IS_MOBILE_UI ? <ReadingModeButton docKey={docKey} className="nb-editor-icon-btn" /> : undefined}
       />
 
       {/* 主视图区域 */}

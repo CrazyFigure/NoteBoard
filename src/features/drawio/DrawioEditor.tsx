@@ -364,9 +364,11 @@ export function DrawioEditor({ docKey }: DrawioEditorProps) {
           userSelect: 'none',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600 }}>
-          <FileCode size={15} color="var(--editor-accent, #3b82f6)" />
-          <span>Draw.io 绘图编辑器</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div className="nb-editor-topbar-title" style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600 }}>
+            <FileCode size={15} color="var(--editor-accent, #3b82f6)" />
+            <span>Draw.io 绘图编辑器</span>
+          </div>
           {!isLoaded && !loadError && (
             <span style={{ fontSize: 11, color: 'var(--editor-text-muted)', fontWeight: 400 }}>
               加载引擎中
@@ -374,25 +376,15 @@ export function DrawioEditor({ docKey }: DrawioEditorProps) {
           )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
           {/* 导出 SVG 按钮 */}
           <Tooltip content="导出为 SVG 矢量图" side="bottom" sideOffset={4}>
             <button
               type="button"
+              className="nb-editor-toolbar-btn"
               onClick={() => handleRequestExport('svg')}
               aria-label="导出为 SVG 矢量图"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 4,
-                padding: '3px 8px',
-                borderRadius: 4,
-                border: '1px solid var(--control-border, #e2e8f0)',
-                background: 'var(--editor-bg, #ffffff)',
-                color: 'var(--editor-text, #1e293b)',
-                cursor: 'pointer',
-                fontSize: 11,
-              }}
+              style={{ padding: '3px 8px', fontSize: 11, borderRadius: 4 }}
             >
               <Download size={12} />
               <span>导出 SVG</span>
@@ -402,20 +394,10 @@ export function DrawioEditor({ docKey }: DrawioEditorProps) {
           <Tooltip content="导出为 PNG 图片" side="bottom" sideOffset={4}>
             <button
               type="button"
+              className="nb-editor-toolbar-btn"
               onClick={() => handleRequestExport('png')}
               aria-label="导出为 PNG 图片"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 4,
-                padding: '3px 8px',
-                borderRadius: 4,
-                border: '1px solid var(--control-border, #e2e8f0)',
-                background: 'var(--editor-bg, #ffffff)',
-                color: 'var(--editor-text, #1e293b)',
-                cursor: 'pointer',
-                fontSize: 11,
-              }}
+              style={{ padding: '3px 8px', fontSize: 11, borderRadius: 4 }}
             >
               <Download size={12} />
               <span>导出 PNG</span>

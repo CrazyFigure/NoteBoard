@@ -12,19 +12,18 @@ import {
   Columns,
   Code2,
   Eye,
-  RotateCcw,
-  ZoomIn,
-  ZoomOut,
   AlertCircle,
   FileCode,
 } from 'lucide-react';
 import { useDocumentStore } from '../../stores/documentStore';
-import { useLayoutStore } from '../../stores/layoutStore';
 // 🔴 S12：回收能力注册与视图状态恢复
 import { takeReadingViewState } from '../session/editorSuspension';
 import { restoreSplitReadingPosition } from '../reading/restoreTextPosition';
 import { registerEditorCapabilities } from '../../core/editor/editorRegistry';
 import { createSplitEditorCapabilities } from './splitEditorCapabilities';
+import { useSplitPaneLayout } from './useSplitPaneLayout';
+import { usePreviewPanZoom } from './usePreviewPanZoom';
+import { SplitZoomControl } from './SplitZoomControl';
 import { useWindowStore } from '../../stores/windowStore';
 import { scheduleAutoSave } from '../session/documentSession';
 import { renderPlantUmlToSvg } from '../plantuml/plantumlEncoder';
@@ -68,21 +67,32 @@ export function DiagramSplitEditor({ docKey }: DiagramSplitEditorProps) {
   const [layoutMode, setLayoutMode] = useState<LayoutMode>('split');
   // 沉浸阅读只显示预览，工具栏与源码栏隐藏（不改动用户选择的布局）
   const isReading = useIsReading(docKey);
-  const paneMode: LayoutMode = isReading ? 'preview' : layoutMode;
-  // 极窄模式下左右分栏过窄，分屏改为上下堆叠（源码在上、预览在下）
-  const stacked = useLayoutStore((s) => s.compactMode);
   const exitReading = useCallback(() => requestReadingMode(false), []);
-  const [splitRatio, setSplitRatio] = useState<number>(0.5);
-  const [isResizing, setIsResizing] = useState<boolean>(false);
   const splitContainerRef = useRef<HTMLDivElement>(null);
+  const {
+    hideSplit,
+    stacked,
+    paneMode,
+    compactToolbar,
+    splitRatio,
+    isResizing,
+    selectLayoutMode,
+    revealSource,
+    resizerProps,
+  } = useSplitPaneLayout(splitContainerRef, layoutMode, setLayoutMode, isReading);
 
   const [svgContent, setSvgContent] = useState<string>('');
   const [renderError, setRenderError] = useState<string | null>(null);
   const [isRendering, setIsRendering] = useState(false);
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
-  const [isDragging, setIsDragging] = useState(false);
-  const dragStartRef = useRef({ x: 0, y: 0 });
+  const {
+    zoom,
+    setZoom,
+    pan,
+    setPan,
+    isDragging,
+    resetView,
+    canvasProps,
+  } = usePreviewPanZoom();
 
   const editorContainerRef = useRef<HTMLDivElement>(null);
   const editorViewRef = useRef<EditorView | null>(null);
@@ -114,12 +124,11 @@ export function DiagramSplitEditor({ docKey }: DiagramSplitEditorProps) {
         instanceId,
         getEditorView: () => editorViewRef.current,
         captureExtra: () => extraStateRef.current,
-        // 纯预览布局隐藏了源码区：搜索时切回双栏，命中项才能被看到
-        revealSource: () => setLayoutMode((mode) => (mode === 'preview' ? 'split' : mode)),
+        revealSource,
       }),
     );
     return dispose;
-  }, [docKey]);
+  }, [docKey, revealSource, setPan, setZoom]);
 
   // 判断图表类型（Mermaid 或 PlantUML，优先依据 language 和 displayName）
   const diagramType = useMemo<'mermaid' | 'plantuml'>(() => {
@@ -130,31 +139,6 @@ export function DiagramSplitEditor({ docKey }: DiagramSplitEditorProps) {
     if (ext === 'mmd' || ext === 'mermaid') return 'mermaid';
     return 'plantuml';
   }, [doc?.language, doc?.displayName, doc?.key, docKey]);
-
-  // 处理分隔条鼠标拖拽调整左右分栏比例
-  const handleResizerMouseDown = (e: React.MouseEvent) => {
-    e.preventDefault();
-    setIsResizing(true);
-
-    const handleMouseMove = (moveEvent: MouseEvent) => {
-      if (!splitContainerRef.current) return;
-      const rect = splitContainerRef.current.getBoundingClientRect();
-      const newRatio = stacked
-        ? (moveEvent.clientY - rect.top) / rect.height
-        : (moveEvent.clientX - rect.left) / rect.width;
-      const clampedRatio = Math.max(0.18, Math.min(0.82, newRatio));
-      setSplitRatio(clampedRatio);
-    };
-
-    const handleMouseUp = () => {
-      setIsResizing(false);
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
-    };
-
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
-  };
 
   // 渲染图表
   const renderDiagram = useCallback(
@@ -295,34 +279,6 @@ export function DiagramSplitEditor({ docKey }: DiagramSplitEditorProps) {
   const exportSource: ChartImageSource | null = svgContent ? { kind: 'svg', svg: svgContent } : null;
   const exportFileName = buildExportFileName(doc?.displayName, diagramType);
 
-  // 画布鼠标拖拽平移
-  const handleMouseDown = (e: React.MouseEvent) => {
-    if (e.button !== 0) return;
-    setIsDragging(true);
-    dragStartRef.current = { x: e.clientX - pan.x, y: e.clientY - pan.y };
-  };
-
-  const handleMouseMove = (e: React.MouseEvent) => {
-    if (!isDragging) return;
-    setPan({
-      x: e.clientX - dragStartRef.current.x,
-      y: e.clientY - dragStartRef.current.y,
-    });
-  };
-
-  const handleMouseUp = () => {
-    setIsDragging(false);
-  };
-
-  // 画布鼠标滚轮缩放
-  const handleWheel = (e: React.WheelEvent) => {
-    if (e.ctrlKey || e.metaKey) {
-      e.preventDefault();
-      const delta = e.deltaY < 0 ? 0.1 : -0.1;
-      setZoom((z) => Math.max(0.2, Math.min(4, z + delta)));
-    }
-  };
-
   return (
     <div
       style={{
@@ -343,7 +299,7 @@ export function DiagramSplitEditor({ docKey }: DiagramSplitEditorProps) {
           display: isReading ? 'none' : 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '0 12px',
+          padding: compactToolbar ? '0 8px' : '0 12px',
           borderBottom: '1px solid var(--editor-border, #e2e8f0)',
           background: 'var(--editor-surface, #f8fafc)',
           userSelect: 'none',
@@ -352,7 +308,7 @@ export function DiagramSplitEditor({ docKey }: DiagramSplitEditorProps) {
         }}
       >
         {/* 左侧：格式标识与布局切换 */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: compactToolbar ? 6 : 12 }}>
           <div className="nb-editor-topbar-title" style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
             <FileCode size={16} color="var(--editor-accent, #3b82f6)" />
             <span>{diagramType === 'mermaid' ? 'Mermaid 图表' : 'PlantUML / UML'}</span>
@@ -369,41 +325,29 @@ export function DiagramSplitEditor({ docKey }: DiagramSplitEditorProps) {
               border: '1px solid var(--editor-border, #e2e8f0)',
             }}
           >
-            {/* 双栏分屏 */}
-            <Tooltip content="双栏分屏" side="bottom" sideOffset={4}>
-              <button
-                type="button"
-                className="nb-editor-pill-btn"
-                data-active={layoutMode === 'split'}
-                onClick={() => setLayoutMode('split')}
-                aria-label="双栏分屏"
-                style={{ padding: '3px 8px', fontSize: 11 }}
-              >
-                <Columns size={13} />
-                <span>分屏</span>
-              </button>
-            </Tooltip>
-            {/* 仅源码 */}
-            <Tooltip content="仅源码" side="bottom" sideOffset={4}>
-              <button
-                type="button"
-                className="nb-editor-pill-btn"
-                data-active={layoutMode === 'code'}
-                onClick={() => setLayoutMode('code')}
-                aria-label="仅源码"
-                style={{ padding: '3px 8px', fontSize: 11 }}
-              >
-                <Code2 size={13} />
-                <span>源码</span>
-              </button>
-            </Tooltip>
+            {/* 双栏分屏（移动端竖屏隐藏） */}
+            {!hideSplit && (
+              <Tooltip content="双栏分屏" side="bottom" sideOffset={4}>
+                <button
+                  type="button"
+                  className="nb-editor-pill-btn"
+                  data-active={paneMode === 'split'}
+                  onClick={() => selectLayoutMode('split')}
+                  aria-label="双栏分屏"
+                  style={{ padding: '3px 8px', fontSize: 11 }}
+                >
+                  <Columns size={13} />
+                  <span>分屏</span>
+                </button>
+              </Tooltip>
+            )}
             {/* 仅预览 */}
             <Tooltip content="仅预览" side="bottom" sideOffset={4}>
               <button
                 type="button"
                 className="nb-editor-pill-btn"
-                data-active={layoutMode === 'preview'}
-                onClick={() => setLayoutMode('preview')}
+                data-active={paneMode === 'preview'}
+                onClick={() => selectLayoutMode('preview')}
                 aria-label="仅预览"
                 style={{ padding: '3px 8px', fontSize: 11 }}
               >
@@ -411,56 +355,39 @@ export function DiagramSplitEditor({ docKey }: DiagramSplitEditorProps) {
                 <span>预览</span>
               </button>
             </Tooltip>
+            {/* 仅源码 */}
+            <Tooltip content="仅源码" side="bottom" sideOffset={4}>
+              <button
+                type="button"
+                className="nb-editor-pill-btn"
+                data-active={paneMode === 'code'}
+                onClick={() => selectLayoutMode('code')}
+                aria-label="仅源码"
+                style={{ padding: '3px 8px', fontSize: 11 }}
+              >
+                <Code2 size={13} />
+                <span>源码</span>
+              </button>
+            </Tooltip>
           </div>
         </div>
 
         {/* 右侧：缩放控制与导出 */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          {layoutMode !== 'code' && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginRight: 8 }}>
-              <Tooltip content="缩小" side="bottom" sideOffset={4}>
-                <button
-                  type="button"
-                  className="nb-editor-icon-btn"
-                  onClick={() => setZoom((z) => Math.max(0.2, z - 0.15))}
-                  aria-label="缩小"
-                  style={{ padding: '2px 6px' }}
-                >
-                  <ZoomOut size={13} />
-                </button>
-              </Tooltip>
-              <span style={{ fontSize: 11, minWidth: 40, textAlign: 'center' }}>{Math.round(zoom * 100)}%</span>
-              <Tooltip content="放大" side="bottom" sideOffset={4}>
-                <button
-                  type="button"
-                  className="nb-editor-icon-btn"
-                  onClick={() => setZoom((z) => Math.min(4, z + 0.15))}
-                  aria-label="放大"
-                  style={{ padding: '2px 6px' }}
-                >
-                  <ZoomIn size={13} />
-                </button>
-              </Tooltip>
-              <Tooltip content="复位视图" side="bottom" sideOffset={4}>
-                <button
-                  type="button"
-                  className="nb-editor-icon-btn"
-                  onClick={() => {
-                    setZoom(1);
-                    setPan({ x: 0, y: 0 });
-                  }}
-                  aria-label="复位视图"
-                  style={{ padding: '2px 6px' }}
-                >
-                  <RotateCcw size={13} />
-                </button>
-              </Tooltip>
-            </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: compactToolbar ? 6 : 8 }}>
+          {paneMode !== 'code' && (
+            <SplitZoomControl
+              zoom={zoom}
+              compact={compactToolbar}
+              onZoomOut={() => setZoom((z) => Math.max(0.2, z - 0.15))}
+              onZoomIn={() => setZoom((z) => Math.min(4, z + 0.15))}
+              onReset={resetView}
+            />
           )}
 
           <ChartExportMenu
             action="copy"
             variant="outline"
+            compact={compactToolbar}
             source={exportSource}
             fileName={exportFileName}
             label="复制"
@@ -506,39 +433,36 @@ export function DiagramSplitEditor({ docKey }: DiagramSplitEditorProps) {
         {paneMode === 'split' && (
           <Tooltip content="拖拽调节分栏比例，双击居中复位 (50%)" side="top" sideOffset={6}>
             <div
-              onMouseDown={handleResizerMouseDown}
-              onDoubleClick={() => setSplitRatio(0.5)}
+              className="nb-html-split-sash"
+              data-resizing={isResizing}
+              data-stacked={stacked}
+              {...resizerProps}
               aria-label="拖拽调节分栏比例，双击居中复位 (50%)"
-            style={{
-              width: stacked ? '100%' : 8,
-              height: stacked ? 8 : '100%',
-              cursor: stacked ? 'row-resize' : 'col-resize',
-              background: isResizing ? 'var(--editor-accent, #3b82f6)' : 'transparent',
-              position: 'relative',
-              flexShrink: 0,
-              zIndex: 10,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              transition: 'background 0.15s ease',
-            }}
-            onMouseEnter={(e) => {
-              if (!isResizing) e.currentTarget.style.background = 'var(--toolbar-hover, rgba(59, 130, 246, 0.2))';
-            }}
-            onMouseLeave={(e) => {
-              if (!isResizing) e.currentTarget.style.background = 'transparent';
-            }}
-          >
-            <div
               style={{
-                width: stacked ? '100%' : 1,
-                height: stacked ? 1 : '100%',
-                background: 'var(--editor-border, #e2e8f0)',
+                width: stacked ? '100%' : 8,
+                height: stacked ? 8 : '100%',
+                cursor: stacked ? 'row-resize' : 'col-resize',
+                background: isResizing ? 'var(--editor-accent, #3b82f6)' : 'transparent',
+                position: 'relative',
+                flexShrink: 0,
+                zIndex: 10,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                touchAction: 'none',
+                transition: 'background 0.15s ease',
               }}
-            />
-          </div>
-        </Tooltip>
-      )}
+            >
+              <div
+                style={{
+                  width: stacked ? '100%' : 1,
+                  height: stacked ? 1 : '100%',
+                  background: 'var(--editor-border, #e2e8f0)',
+                }}
+              />
+            </div>
+          </Tooltip>
+        )}
 
         {/* 右侧实时渲染预览区（常驻 DOM） */}
         <div
@@ -551,72 +475,72 @@ export function DiagramSplitEditor({ docKey }: DiagramSplitEditorProps) {
             background: 'var(--editor-bg, #ffffff)',
             flexDirection: 'column',
             cursor: isDragging ? 'grabbing' : 'grab',
+            touchAction: 'none',
             flexShrink: 0,
           }}
-          onMouseDown={handleMouseDown}
-          onMouseMove={handleMouseMove}
-          onMouseUp={handleMouseUp}
-          onMouseLeave={handleMouseUp}
-          onWheel={handleWheel}
+          {...canvasProps}
         >
-            {/* 错误提示条 */}
-            {renderError && (
-              <div
-                style={{
-                  position: 'absolute',
-                  top: 12,
-                  left: 12,
-                  right: 12,
-                  zIndex: 20,
-                  padding: '8px 14px',
-                  background: 'rgba(239, 68, 68, 0.12)',
-                  border: '1px solid #ef4444',
-                  borderRadius: 6,
-                  color: '#dc2626',
-                  fontSize: 12,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                }}
-              >
-                <AlertCircle size={16} style={{ flexShrink: 0 }} />
-                <span>{renderError}</span>
-              </div>
-            )}
-
-            {/* 图表画布 */}
+          {/* 错误提示条 */}
+          {renderError && (
             <div
               style={{
-                flex: 1,
+                position: 'absolute',
+                top: 12,
+                left: 12,
+                right: 12,
+                zIndex: 20,
+                padding: '8px 14px',
+                background: 'rgba(239, 68, 68, 0.12)',
+                border: '1px solid #ef4444',
+                borderRadius: 6,
+                color: '#dc2626',
+                fontSize: 12,
                 display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'center',
-                transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-                transformOrigin: 'center center',
-                transition: isDragging ? 'none' : 'transform 0.08s ease-out',
-                userSelect: 'none',
+                gap: 8,
               }}
             >
-              {svgContent ? (
-                <div
-                  style={{
-                    maxWidth: '90%',
-                    maxHeight: '90%',
-                    padding: 24,
-                    background: 'var(--editor-surface, #ffffff)',
-                    borderRadius: 8,
-                    boxShadow: '0 4px 20px rgba(0,0,0,0.06)',
-                  }}
-                  dangerouslySetInnerHTML={{ __html: svgContent }}
-                />
-              ) : (
-                <div style={{ color: 'var(--editor-text-muted, #94a3b8)', fontSize: 13, textAlign: 'center' }}>
-                  {renderError ? '图表语法有误，请修正代码' : '输入图表代码即可在右侧实时预览'}
-                </div>
-              )}
+              <AlertCircle size={16} style={{ flexShrink: 0 }} />
+              <span>{renderError}</span>
             </div>
+          )}
+
+          {/* 图表画布 */}
+          <div
+            style={{
+              flex: 1,
+              minHeight: 0,
+              width: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+              transformOrigin: 'center center',
+              transition: isDragging ? 'none' : 'transform 0.08s ease-out',
+              userSelect: 'none',
+            }}
+          >
+            {svgContent ? (
+              <div
+                className="nb-diagram-preview-svg"
+                style={{
+                  maxWidth: '94%',
+                  margin: 'auto',
+                  padding: compactToolbar ? 12 : 24,
+                  background: 'var(--editor-surface, #ffffff)',
+                  borderRadius: 8,
+                  boxShadow: '0 4px 20px rgba(0,0,0,0.06)',
+                }}
+                dangerouslySetInnerHTML={{ __html: svgContent }}
+              />
+            ) : (
+              <div style={{ margin: 'auto', color: 'var(--editor-text-muted, #94a3b8)', fontSize: 13, textAlign: 'center' }}>
+                {renderError ? '图表语法有误，请修正代码' : '输入图表代码即可在右侧实时预览'}
+              </div>
+            )}
           </div>
         </div>
       </div>
-    );
-  }
+    </div>
+  );
+}

@@ -1129,15 +1129,17 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
 
   // 首次显示：首帧绘制前按画布实际尺寸居中，避免先停在默认偏移再跳到中央。
   // 画布尚未布局（尺寸为 0，如隐藏的保活宿主）时等尺寸测得后再居中；
-  // 用户还没移动过视图时，恢复的缩放比例生效后也重新居中
-  const autoCenterRef = useRef<{ pan: { x: number; y: number }; zoom: number } | null>(null);
+  // 用户还没移动过视图时，恢复缩放或横竖屏旋转导致画布尺寸变化后也重新居中
+  const autoCenterRef = useRef<{ pan: { x: number; y: number }; zoom: number; width: number; height: number } | null>(null);
   useLayoutEffect(() => {
-    const auto = autoCenterRef.current;
-    if (auto && (panRef.current !== auto.pan || auto.zoom === zoom)) return;
     const container = containerRef.current;
     if (!container || container.clientWidth === 0 || container.clientHeight === 0) return;
+    const viewW = container.clientWidth;
+    const viewH = container.clientHeight;
+    const auto = autoCenterRef.current;
+    if (auto && (panRef.current !== auto.pan || (auto.zoom === zoom && auto.width === viewW && auto.height === viewH))) return;
     // 首次显示以整图居中为准，一屏放不下时也不改成以中心主题居中
-    const next = getContentCenterPan(container.clientWidth, container.clientHeight, zoom, true);
+    const next = getContentCenterPan(viewW, viewH, zoom, true);
     if (!next) return;
     // 但中心主题必须完整可见：超出画面时只平移到刚好露出（留边距）
     const rootNode = nodes.find((n) => n.level === 0);
@@ -1151,10 +1153,10 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
         const overflow = screenStart + size - (viewLength - margin);
         return overflow > 0 ? offset - Math.min(overflow, screenStart - margin) : offset;
       };
-      next.x = keepVisible(next.x, rootNode.x, rootNode.width, container.clientWidth);
-      next.y = keepVisible(next.y, rootNode.y, rootNode.height, container.clientHeight);
+      next.x = keepVisible(next.x, rootNode.x, rootNode.width, viewW);
+      next.y = keepVisible(next.y, rootNode.y, rootNode.height, viewH);
     }
-    autoCenterRef.current = { pan: next, zoom };
+    autoCenterRef.current = { pan: next, zoom, width: viewW, height: viewH };
     // 同步提交而非走逐帧合并，保证首帧就是居中后的位置
     panRef.current = next;
     commitPan(next);
@@ -1235,7 +1237,7 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
     if (anchor) {
       foldAnchorRef.current = { id, x: anchor.x, y: anchor.y, at: Date.now() };
       // 视为用户已操作过视图：不再因内容范围变化自动重新居中
-      autoCenterRef.current = { pan: { x: NaN, y: NaN }, zoom: zoomRef.current };
+      autoCenterRef.current = { pan: { x: NaN, y: NaN }, zoom: zoomRef.current, width: 0, height: 0 };
     }
     updateTree((cloned) => {
       updateNodeById(cloned, id, (target) => { target.isExpanded = !target.isExpanded; });
@@ -3917,7 +3919,7 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
           <div
             onClick={(e) => e.stopPropagation()}
             style={{
-              width: 440,
+              width: 'min(440px, 100%)',
               background: 'var(--editor-surface, #ffffff)',
               border: '1px solid var(--editor-border, #cbd5e1)',
               borderRadius: 8,
