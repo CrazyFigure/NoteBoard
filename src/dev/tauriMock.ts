@@ -479,6 +479,15 @@ export function installTauriMock(): void {
       // 插件调试采用真实构建模块，模拟的仅为安装存储与本机文件选择。
       case 'plugin_command': return import('./pluginMock').then((m)=>m.mockPluginCommand(args));
       case 'read_preview_file': return fetch(`/test-results/plugin-fixtures/${nameOf(String(args.path))}`).then((r)=>{if(!r.ok)throw new Error('请先准备插件查看测试文件');return r.arrayBuffer();});
+      case 'read_pdf_file_range': {
+        // 模拟 PDF 分块读取：拉取测试目录中的样例 PDF 并按请求的字节区间切片返回。
+        const path = String(args.path);
+        const begin = Number(args.begin ?? 0);
+        const end = Number(args.end ?? 0);
+        return fetch(`/test-results/plugin-fixtures/${nameOf(path)}`)
+          .then((r) => { if (!r.ok) throw new Error('请先准备插件查看测试文件'); return r.arrayBuffer(); })
+          .then((buf) => buf.slice(begin, end));
+      }
       case 'plugin:dialog|open': return `${WORKSPACE}/快捷笔记.bitable`;
       // 窗口全屏：只记录状态，mock 不改变实际视口，也不发原生 resize 事件
       case 'plugin:window|is_fullscreen': return mockFullscreen;
@@ -691,8 +700,18 @@ export function installTauriMock(): void {
         if (dirs.has(path)) return { type: 'directory', path };
         return { type: 'text', payload: payloadOf(path) };
       }
-      case 'read_document':
-        return payloadOf(String(args.path));
+      case 'read_document': {
+        const path = String(args.path);
+        const payload = payloadOf(path);
+        // 模拟 PDF 文件元信息：返回样例 PDF 真实字节数，供分块读取使用。
+        if (/\.pdf$/i.test(path)) {
+          return fetch(`/test-results/plugin-fixtures/${nameOf(path)}`)
+            .then((r) => (r.ok ? r.arrayBuffer() : null))
+            .then((buf) => (buf ? { ...payload, size: buf.byteLength } : payload))
+            .catch(() => payload);
+        }
+        return payload;
+      }
       case 'read_xmind_file':
         // 开发替身只存文本，旧版 JSON 后缀样例仍按二进制接口返回；真实压缩包由工具栏上传测试。
         return new TextEncoder().encode(payloadOf(String(args.path)).content ?? '').buffer;

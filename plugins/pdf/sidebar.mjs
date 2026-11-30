@@ -38,7 +38,9 @@ export const sidebarCss = `
   .np-pdf-thumb-frame canvas{display:block;width:100%;height:100%}
   .np-pdf-thumb[aria-current=true] .np-pdf-thumb-frame{box-shadow:0 0 0 2px var(--editor-accent)}
   .np-pdf-thumb-num{font-size:12px;color:var(--editor-text-muted);font-variant-numeric:tabular-nums}.np-pdf-thumb[aria-current=true] .np-pdf-thumb-num{color:var(--editor-accent);font-weight:600}
-  @media(max-width:760px){.np-pdf-side-sep{display:none}.np-pdf-side{position:absolute;z-index:5;top:0;bottom:0;right:0;width:min(82%,var(--np-pdf-side-width,280px));box-shadow:var(--shadow-lg)}.np-pdf-side-resizer{display:none}.np-pdf-tab{height:36px}.np-pdf-ol-twisty{width:28px;height:36px}.np-pdf-ol-spacer{width:28px}.np-pdf-ol-link{min-height:36px;padding:8px}}
+  .np-pdf-side-backdrop{display:none}
+  @media(max-width:760px){.np-pdf-side-sep{display:none}.np-pdf-side-backdrop{display:block;position:absolute;inset:0;z-index:4;background:rgba(0,0,0,.22);animation:np-pdf-fade-in .15s ease-out}.np-pdf-side-backdrop[hidden]{display:none}.np-pdf-side{position:absolute;z-index:5;top:0;bottom:0;right:0;width:min(82%,var(--np-pdf-side-width,280px));box-shadow:var(--shadow-lg)}.np-pdf-side-resizer{display:none}.np-pdf-tab{height:36px}.np-pdf-ol-twisty{width:28px;height:36px}.np-pdf-ol-spacer{width:28px}.np-pdf-ol-link{min-height:36px;padding:8px}}
+  @keyframes np-pdf-fade-in{from{opacity:0}}
 `;
 
 function loadPrefs() { try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') ?? {}; } catch { return {}; } }
@@ -59,7 +61,9 @@ function reveal(scroller, node) {
 export function createSidebar({ doc, count, size, go, busy }) {
   const prefs = loadPrefs(), narrow = () => innerWidth <= NARROW;
   let tab = prefs.tab === 'thumbs' ? 'thumbs' : 'outline', chosen = false, destroyed = false, currentIndex = 0, width = Number.isFinite(prefs.width) ? prefs.width : null;
-  const side = el('aside', 'np-pdf-side'), resizer = el('div', 'np-pdf-side-resizer'), head = el('div', 'np-pdf-side-head'), tabs = el('div', 'np-pdf-tabs');
+  const side = el('aside', 'np-pdf-side'), backdrop = el('div', 'np-pdf-side-backdrop'), resizer = el('div', 'np-pdf-side-resizer'), head = el('div', 'np-pdf-side-head'), tabs = el('div', 'np-pdf-tabs');
+  // 窄屏展开侧栏时点击左侧半透明遮罩可收起抽屉。
+  backdrop.addEventListener('click', () => setOpen(false));
   side.setAttribute('aria-label', '文档导航'); tabs.setAttribute('role', 'tablist');
   resizer.tabIndex = 0; resizer.setAttribute('role', 'separator'); resizer.setAttribute('aria-orientation', 'vertical'); resizer.setAttribute('aria-label', '调整侧栏宽度');
   tip(resizer, '拖动调整侧栏宽度');
@@ -75,7 +79,7 @@ export function createSidebar({ doc, count, size, go, busy }) {
   head.append(tabs, iconButton('chevron-right', '收起侧栏', () => setOpen(false), 'np-ghost'));
   side.append(head, outlinePane, thumbsPane);
   // 工具栏入口：提示随展开状态变化
-  const toggle = button('', () => setOpen(side.hidden), { icon: 'panel-right', className: 'np-icon' });
+  const toggle = button('', () => setOpen(side.hidden), { icon: 'panel-right', className: 'np-icon np-pdf-side-toggle' });
   toggle.setAttribute('aria-label', '侧栏'); tip(toggle, () => (side.hidden ? '显示大纲与缩略图' : '收起侧栏'));
   outlinePane.append(el('div', 'np-pdf-empty', '正在读取大纲…'));
 
@@ -89,7 +93,7 @@ export function createSidebar({ doc, count, size, go, busy }) {
     if (save) persist();
   }
   function setOpen(open, save = true) {
-    side.hidden = !open; resizer.hidden = !open; toggle.setAttribute('aria-pressed', String(open));
+    side.hidden = !open; backdrop.hidden = !open; resizer.hidden = !open; toggle.setAttribute('aria-pressed', String(open));
     if (open && tab === 'thumbs') buildThumbs();
     if (open) { applyWidth(); revealCurrent(); }
     if (save) persist();
@@ -273,9 +277,9 @@ export function createSidebar({ doc, count, size, go, busy }) {
   void loadOutline();
 
   return {
-    side, resizer, toggle,
+    side, backdrop, resizer, toggle,
     /** 正文滚动时同步高亮，只在页码变化时更新。 */
     setCurrent(index) { if (index === currentIndex) return; currentIndex = index; markThumb(); markOutline(); },
-    destroy() { destroyed = true; clearTimeout(resizeTimer); resize.disconnect(); thumbObserver?.disconnect(); thumbs.forEach(releaseThumb); side.remove(); resizer.remove(); toggle.remove(); },
+    destroy() { destroyed = true; clearTimeout(resizeTimer); resize.disconnect(); thumbObserver?.disconnect(); thumbs.forEach(releaseThumb); side.remove(); backdrop.remove(); resizer.remove(); toggle.remove(); },
   };
 }
