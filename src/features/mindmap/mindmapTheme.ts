@@ -120,7 +120,7 @@ export interface MindmapLayoutMeta {
 export const MINDMAP_LAYOUTS: MindmapLayoutMeta[] = [
   { id: 'right', name: '向右逻辑图', description: '所有子节点统一向右展开' },
   { id: 'left', name: '向左逻辑图', description: '所有子节点统一向左展开' },
-  { id: 'balanced', name: '双向平衡图', description: '一级分支左右交替分布，更紧凑' },
+  { id: 'balanced', name: '双向导图', description: '一级分支向左右两侧展开，支持自由拖放或开启平衡导图' },
   { id: 'tree', name: '向下组织图', description: '自顶向下的层级组织结构' },
   { id: 'tree-up', name: '向上组织图', description: '自底向上的层级组织结构' },
   { id: 'indent-right', name: '右侧树状图', description: '子节点在下方向右缩进排列' },

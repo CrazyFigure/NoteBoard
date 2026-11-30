@@ -35,6 +35,14 @@ describe('diffMindmaps', () => {
     expect(r.root.children[0].isExpanded).toBe(true);
     expect(diffMindmaps(null, next).changes).toEqual([]);
   });
+
+  it('一级分支跨侧移动记为移动而非内容修改，初次固化 side 不误报移动', () => {
+    const base = n('r', '根', [n('a', 'A', [], { side: 'right' }), n('b', 'B')]);
+    const next = n('r', '根', [n('a', 'A', [], { side: 'left' }), n('b', 'B', [], { side: 'left' })]);
+    const r = diffMindmaps(base, next);
+    expect(r.marks.get('a')).toBe('moved');
+    expect(r.marks.get('b')).toBeUndefined();
+  });
 });
 
 describe('diffBitables', () => {

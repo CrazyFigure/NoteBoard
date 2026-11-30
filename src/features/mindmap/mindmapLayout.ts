@@ -125,6 +125,8 @@ export interface MindmapLayoutOptions {
   defaultImageFit?: MindmapImageFit;
   /** 读取图片固有尺寸（原始比例排版用）；取不到时按宽度填充的固定高度占位 */
   imageSize?: (src: string) => ImageSize | undefined;
+  /** 双向导图是否强制左右两侧分支数量平衡（缺省 false，允许自由分布） */
+  balancedSides?: boolean;
 }
 
 /** 编辑中的标题草稿 */
@@ -452,7 +454,11 @@ function assignHorizontal(
   if (node.children.length === 0) return;
 
   const childStartX = dir === 1 ? startX + node.width + NODE_H_GAP : startX - node.width - NODE_H_GAP;
-  let cursor = startY;
+  const childrenExtent =
+    node.children.reduce((sum, c) => sum + slotSize(c), 0) +
+    (node.children.length - 1) * NODE_V_GAP;
+  // 父节点自身比子树更高（如含大图或备注）时，子节点整体相对父节点垂直居中
+  let cursor = startY + (node.totalSubHeight - childrenExtent) / 2;
   for (const child of node.children) {
     assignHorizontal(child, childStartX, cursor + (child.leadPad ?? 0), dir, branchIndex, out);
     out.specs.push({ kind: 'horizontal', from: node, to: child });
@@ -479,7 +485,11 @@ function assignVertical(
   if (node.children.length === 0) return;
 
   const childStartY = startY + node.height + TREE_LEVEL_GAP;
-  let cursor = startX;
+  const childrenExtent =
+    node.children.reduce((sum, c) => sum + slotSize(c), 0) +
+    (node.children.length - 1) * TREE_SIBLING_GAP;
+  // 父节点自身比子树更宽时，子节点整体在父节点下方水平居中
+  let cursor = startX + (node.totalSubHeight - childrenExtent) / 2;
   for (const child of node.children) {
     assignVertical(child, cursor + (child.leadPad ?? 0), childStartY, branchIndex, out);
     out.specs.push({ kind: 'vertical', from: node, to: child, dir: 1 });
@@ -539,14 +549,73 @@ function layoutOrgUp(root: LayoutNode, colorCount: number): LayoutPlacement {
   return out;
 }
 
-/** 双向平衡图：根节点居中，一级分支左右交替分布 */
-function layoutBalanced(root: LayoutNode, colorCount: number): LayoutPlacement {
+/**
+ * 计算双向导图下各一级分支所在的画布侧（'right' | 'left'）
+ * - forceBalanced = true：平衡导图模式，前半部分（ceil(N/2)）放右侧，后半部分放左侧
+ * - forceBalanced = false：非平衡模式，尊重节点已记录的 side；
+ *   若全部节点都未设置 side，则按前半右、后半左均匀初始化；
+ *   若部分节点已有 side（如从大纲新增了节点），未设置的新节点自动补到数量较少的一侧
+ */
+export function resolveBalancedSides(
+  children: readonly MindNode[],
+  forceBalanced = false,
+): Map<string, 'left' | 'right'> {
+  const result = new Map<string, 'left' | 'right'>();
+  const count = children.length;
+  if (count === 0) return result;
+
+  if (forceBalanced) {
+    const split = Math.ceil(count / 2);
+    children.forEach((child, idx) => {
+      result.set(child.id, idx < split ? 'right' : 'left');
+    });
+    return result;
+  }
+
+  let rightCount = 0;
+  let leftCount = 0;
+  let hasExplicit = false;
+  for (const child of children) {
+    if (child.side === 'right') {
+      rightCount += 1;
+      hasExplicit = true;
+    } else if (child.side === 'left') {
+      leftCount += 1;
+      hasExplicit = true;
+    }
+  }
+
+  if (!hasExplicit) {
+    const split = Math.ceil(count / 2);
+    children.forEach((child, idx) => {
+      result.set(child.id, idx < split ? 'right' : 'left');
+    });
+    return result;
+  }
+
+  for (const child of children) {
+    if (child.side === 'right' || child.side === 'left') {
+      result.set(child.id, child.side);
+    } else if (rightCount <= leftCount) {
+      result.set(child.id, 'right');
+      rightCount += 1;
+    } else {
+      result.set(child.id, 'left');
+      leftCount += 1;
+    }
+  }
+  return result;
+}
+
+/** 双向导图：根节点居中，一级分支按左右两侧分布（支持自由非平衡与强制平衡模式） */
+function layoutBalanced(root: LayoutNode, colorCount: number, balancedSides = false): LayoutPlacement {
   const out: LayoutPlacement = { nodes: [], specs: [] };
   const children = root.children;
+  const sides = resolveBalancedSides(children.map((c) => c.node), balancedSides);
   const rightGroup: LayoutNode[] = [];
   const leftGroup: LayoutNode[] = [];
-  children.forEach((child, idx) => {
-    (idx % 2 === 0 ? rightGroup : leftGroup).push(child);
+  children.forEach((child) => {
+    (sides.get(child.node.id) === 'left' ? leftGroup : rightGroup).push(child);
   });
 
   const groupExtent = (group: LayoutNode[]) =>
@@ -561,8 +630,10 @@ function layoutBalanced(root: LayoutNode, colorCount: number): LayoutPlacement {
   root.x = -root.width / 2;
   root.y = (totalExtent - root.height) / 2;
   root.branchIndex = 0;
-  root.freeEdge = 'right';
-  root.childSide = 'right';
+  // 仅左侧存在分支时把根节点自由边与折叠方向切到左侧
+  const onlyLeft = rightGroup.length === 0 && leftGroup.length > 0;
+  root.freeEdge = onlyLeft ? 'left' : 'right';
+  root.childSide = onlyLeft ? 'left' : 'right';
   out.nodes.push(root);
 
   let cursor = (totalExtent - rightExtent) / 2;
@@ -595,7 +666,13 @@ function layoutLogic(root: LayoutNode, dir: 1 | -1, colorCount: number): LayoutP
 
   // dir === -1 时 startX 表示节点的右边缘，子节点从根节点左边缘再向左延伸一段间距
   const childStartX = dir === 1 ? root.width + NODE_H_GAP : -root.width - NODE_H_GAP;
-  let cursor = 0;
+  const childrenExtent =
+    root.children.length === 0
+      ? 0
+      : root.children.reduce((sum, c) => sum + slotSize(c), 0) +
+        (root.children.length - 1) * NODE_V_GAP;
+  // 根节点自身比子树更高时，分支整体相对根节点垂直居中
+  let cursor = (root.totalSubHeight - childrenExtent) / 2;
   root.children.forEach((child, idx) => {
     assignHorizontal(child, childStartX, cursor + (child.leadPad ?? 0), dir, idx % colorCount, out);
     out.specs.push({ kind: 'horizontal', from: root, to: child });
@@ -663,7 +740,7 @@ export function computeMindmapLayout(
       placement = layoutOrgUp(measuredRoot, safeColorCount);
       break;
     case 'balanced':
-      placement = layoutBalanced(measuredRoot, safeColorCount);
+      placement = layoutBalanced(measuredRoot, safeColorCount, Boolean(options.balancedSides));
       break;
     case 'indent-right':
       placement = layoutIndented(measuredRoot, 1, safeColorCount);

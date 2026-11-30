@@ -6,6 +6,7 @@ import { describe, test, expect } from 'vitest';
 import {
   computeMindmapLayout,
   buildLinkPath,
+  resolveBalancedSides,
   type LayoutNode,
 } from '@/features/mindmap/mindmapLayout';
 import {
@@ -446,5 +447,133 @@ describe('思维导图外观元信息读写', () => {
   test('非法布局取值被忽略并回退默认', () => {
     const json = JSON.stringify({ version: 1, root: tree, layout: 'diagonal', theme: 'ocean' });
     expect(parseMindmapDocumentMeta(json)).toEqual({ layout: 'right', theme: 'ocean' });
+  });
+
+  test('平衡导图开关仅在显式开启时序列化并可读回', () => {
+    const balancedJson = serializeMindmapDocument(tree, { layout: 'balanced', theme: 'classic', balanced: true });
+    expect(parseMindmapDocumentMeta(balancedJson)).toEqual({ layout: 'balanced', theme: 'classic', balanced: true });
+    const unbalancedJson = serializeMindmapDocument(tree, { layout: 'balanced', theme: 'classic', balanced: false });
+    expect(JSON.parse(unbalancedJson)).not.toHaveProperty('balanced');
+    expect(parseMindmapDocumentMeta(unbalancedJson)).toEqual({ layout: 'balanced', theme: 'classic' });
+  });
+});
+
+describe('双向导图与多样式优化测试', () => {
+  test('双向导图按顺序分侧，非平衡模式允许左右数量不等或全在一侧', () => {
+    const tenTree: MindNode = {
+      id: 'root',
+      text: '中心主题',
+      children: Array.from({ length: 10 }, (_, i) => ({ id: `n${i + 1}`, text: `${i + 1}`, children: [] })),
+    };
+    const balanced = computeMindmapLayout(tenTree, 'balanced', 6, { balancedSides: true }).nodes;
+    const rootB = rootOf(balanced);
+    const rootCenterX = rootB.x + rootB.width / 2;
+    const rightIds = balanced
+      .filter((n) => n.level === 1 && n.x + n.width / 2 > rootCenterX)
+      .sort((a, b) => a.y - b.y)
+      .map((n) => n.node.id);
+    const leftIds = balanced
+      .filter((n) => n.level === 1 && n.x + n.width / 2 < rootCenterX)
+      .sort((a, b) => a.y - b.y)
+      .map((n) => n.node.id);
+    expect(rightIds).toEqual(['n1', 'n2', 'n3', 'n4', 'n5']);
+    expect(leftIds).toEqual(['n6', 'n7', 'n8', 'n9', 'n10']);
+
+    // 非平衡模式：左侧 3 个、右侧 5 个自由分布
+    const unbalancedTree: MindNode = {
+      id: 'root',
+      text: '中心主题',
+      children: [
+        { id: '1', text: '1', side: 'right', children: [] },
+        { id: '7', text: '7', side: 'right', children: [] },
+        { id: '5', text: '5', side: 'right', children: [] },
+        { id: '2', text: '2', side: 'right', children: [] },
+        { id: '8', text: '8', side: 'right', children: [] },
+        { id: '6', text: '6', side: 'left', children: [] },
+        { id: '4', text: '4', side: 'left', children: [] },
+        { id: '3', text: '3', side: 'left', children: [] },
+      ],
+    };
+    const unbalanced = computeMindmapLayout(unbalancedTree, 'balanced', 6, { balancedSides: false }).nodes;
+    const rootU = rootOf(unbalanced);
+    const rCenter = rootU.x + rootU.width / 2;
+    expect(
+      unbalanced
+        .filter((n) => n.level === 1 && n.x + n.width / 2 > rCenter)
+        .sort((a, b) => a.y - b.y)
+        .map((n) => n.node.id),
+    ).toEqual(['1', '7', '5', '2', '8']);
+    expect(
+      unbalanced
+        .filter((n) => n.level === 1 && n.x + n.width / 2 < rCenter)
+        .sort((a, b) => a.y - b.y)
+        .map((n) => n.node.id),
+    ).toEqual(['6', '4', '3']);
+    assertNoOverlap(unbalanced);
+
+    // 全部节点都在左侧时，根节点折叠与扩展方向切到左侧
+    const onlyLeft: MindNode = {
+      id: 'root',
+      text: '中心',
+      children: [
+        { id: 'l1', text: 'L1', side: 'left', children: [] },
+        { id: 'l2', text: 'L2', side: 'left', children: [] },
+      ],
+    };
+    const leftOnlyNodes = computeMindmapLayout(onlyLeft, 'balanced', 6, { balancedSides: false }).nodes;
+    expect(rootOf(leftOnlyNodes).childSide).toBe('left');
+    expect(rootOf(leftOnlyNodes).freeEdge).toBe('left');
+  });
+
+  test('resolveBalancedSides 在部分新增无 side 节点时不打乱既有分支侧向', () => {
+    const partial: MindNode[] = [
+      { id: 'a', text: 'A', side: 'right', children: [] },
+      { id: 'b', text: 'B', side: 'right', children: [] },
+      { id: 'c', text: 'C', side: 'right', children: [] },
+      { id: 'd', text: 'D', children: [] },
+    ];
+    const sides = resolveBalancedSides(partial, false);
+    expect(sides.get('a')).toBe('right');
+    expect(sides.get('b')).toBe('right');
+    expect(sides.get('c')).toBe('right');
+    expect(sides.get('d')).toBe('left');
+  });
+
+  test('鱼骨图宽一级分支与较高鱼头不发生重叠', () => {
+    const wideFish: MindNode = {
+      id: 'root',
+      text: '较长的鱼头主题\n第二行\n第三行\n第四行',
+      children: [
+        { id: 'f1', text: '非常宽的一级原因分类标题内容需要撑开足够宽度', children: [] },
+        { id: 'f2', text: '下面也有一个很宽的一级原因标题 content', children: [] },
+        { id: 'f3', text: '第二个上方很宽的分支标题用于检验列距', children: [{ id: 'f31', text: '细项', children: [] }] },
+      ],
+    };
+    assertNoOverlap(computeMindmapLayout(wideFish, 'fishbone', 6).nodes);
+  });
+
+  test('父节点带备注或较宽/较高时，单子节点在交叉轴上居中对齐', () => {
+    const tallParent: MindNode = {
+      id: 'root',
+      text: '中心\n第二行\n第三行',
+      note: '第一行备注\n第二行备注\n第三行备注',
+      children: [{ id: 'c', text: '唯一子分支', children: [] }],
+    };
+    const rightNodes = computeMindmapLayout(tallParent, 'right', 6).nodes;
+    const rRoot = byId(rightNodes, 'root');
+    const rChild = byId(rightNodes, 'c');
+    expect(rChild.y + rChild.height / 2).toBeCloseTo(rRoot.y + rRoot.height / 2, 1);
+
+    const wideParent: MindNode = {
+      id: 'root',
+      text: '中心',
+      children: [
+        { id: 'p', text: '非常宽的父分支标题用来测试下级子节点居中', children: [{ id: 'c1', text: '短', children: [] }] },
+      ],
+    };
+    const treeNodes = computeMindmapLayout(wideParent, 'tree', 6).nodes;
+    const tParent = byId(treeNodes, 'p');
+    const tChild = byId(treeNodes, 'c1');
+    expect(tChild.x + tChild.width / 2).toBeCloseTo(tParent.x + tParent.width / 2, 1);
   });
 });

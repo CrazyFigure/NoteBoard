@@ -23,6 +23,8 @@ export interface MindNode {
   // 本地文件超链接（相对导图所在目录的路径或绝对路径），最多 10 个；Ctrl/Cmd + 单击在应用内打开
   files?: string[];
   isExpanded?: boolean;
+  // 双向导图非平衡模式下的一级分支所在侧；未设置时按默认分配
+  side?: 'left' | 'right';
   color?: string;
   // 手动拉伸后的节点宽度（px）；未设置时按设置中的最大宽度自适应
   width?: number;
@@ -88,7 +90,7 @@ export interface MindPoint {
 
 /**
  * 思维导图布局：
- * 向右逻辑图 / 向左逻辑图 / 双向平衡图 / 向下组织图 / 向上组织图 /
+ * 向右逻辑图 / 向左逻辑图 / 双向导图 / 向下组织图 / 向上组织图 /
  * 右侧树状图 / 左侧树状图 / 时间轴 / 鱼骨图
  */
 export type MindmapLayout =
@@ -112,6 +114,8 @@ export interface MindmapDocumentData {
   layout?: MindmapLayout;
   // 连线样式；未设置时跟随配色主题
   edgeStyle?: MindmapEdgeStyle;
+  // 双向导图是否开启平衡分布（默认 false，允许自由移动分支到任意一侧）
+  balanced?: boolean;
 }
 
 /** XMind content.json 数据结构 */

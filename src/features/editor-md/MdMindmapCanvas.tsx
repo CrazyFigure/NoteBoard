@@ -20,6 +20,7 @@ import {
   parseMindmapDocument,
   parseMindmapDocumentMeta,
   serializeMindmapDocument,
+  toggleBalancedSides,
 } from '../mindmap/mindmapConverter';
 import { getMindmapTheme } from '../mindmap/mindmapTheme';
 import type { MindmapImageFormat } from '../mindmap/mindmapImageExport';
@@ -117,6 +118,10 @@ export default function MdMindmapCanvas({
   const [edgeStyle, setEdgeStyle] = useState<MindmapEdgeStyle | undefined>(
     () => parseMindmapDocumentMeta(code).edgeStyle,
   );
+  // 双向导图是否开启平衡分布（默认 false，允许自由拖放左右侧）
+  const [balancedSides, setBalancedSides] = useState<boolean>(
+    () => Boolean(parseMindmapDocumentMeta(code).balanced),
+  );
 
   const theme = getMindmapTheme(themeId);
   const resolvedEdgeStyle = edgeStyle ?? theme.edgeStyle;
@@ -155,6 +160,8 @@ export default function MdMindmapCanvas({
   themeIdRef.current = themeId;
   const edgeStyleRef = useRef(edgeStyle);
   edgeStyleRef.current = edgeStyle;
+  const balancedSidesRef = useRef(balancedSides);
+  balancedSidesRef.current = balancedSides;
   const lastCommittedCodeRef = useRef(code);
   const onChangeCodeRef = useRef(onChangeCode);
   onChangeCodeRef.current = onChangeCode;
@@ -172,6 +179,7 @@ export default function MdMindmapCanvas({
     setLayout(meta.layout);
     setThemeId(meta.theme);
     setEdgeStyle(meta.edgeStyle);
+    setBalancedSides(Boolean(meta.balanced));
   }, [code]);
 
   // 文档级历史 / 嵌入式编辑器自身历史同步
@@ -219,12 +227,14 @@ export default function MdMindmapCanvas({
       nextLayout: MindmapLayout,
       nextTheme: string,
       nextEdgeStyle: MindmapEdgeStyle | undefined,
+      nextBalanced: boolean,
     ) => {
       if (readOnlyRef.current) return;
       const serialized = serializeMindmapDocument(nextRoot, {
         layout: nextLayout,
         theme: nextTheme,
         edgeStyle: nextEdgeStyle,
+        balanced: nextLayout === 'balanced' && nextBalanced,
       });
       lastCommittedCodeRef.current = serialized;
       onChangeCodeRef.current(serialized);
@@ -240,26 +250,46 @@ export default function MdMindmapCanvas({
       rootNodeRef.current = newRoot;
       displayedRootRef.current = newRoot;
       setRootNode(newRoot);
-      persistCode(newRoot, layoutRef.current, themeIdRef.current, edgeStyleRef.current);
+      persistCode(
+        newRoot,
+        layoutRef.current,
+        themeIdRef.current,
+        edgeStyleRef.current,
+        balancedSidesRef.current,
+      );
     },
     [persistCode],
   );
 
-  // 切换布局 / 配色主题 / 连线样式并即时持久化
+  // 切换布局 / 配色主题 / 连线样式 / 平衡开关并即时持久化
   const handleStyleChange = useCallback(
-    (next: { layout?: MindmapLayout; theme?: string; edgeStyle?: MindmapEdgeStyle | null }) => {
+    (next: {
+      layout?: MindmapLayout;
+      theme?: string;
+      edgeStyle?: MindmapEdgeStyle | null;
+      balanced?: boolean;
+    }) => {
       if (readOnlyRef.current) return;
       const nextLayout = next.layout ?? layoutRef.current;
       const nextTheme = next.theme ?? themeIdRef.current;
       const nextEdgeStyle =
         next.edgeStyle === undefined ? edgeStyleRef.current : next.edgeStyle ?? undefined;
+      const nextBalanced =
+        nextLayout === 'balanced' ? (next.balanced ?? balancedSidesRef.current) : false;
+      const baseRoot = displayedRootRef.current;
+      const nextRoot =
+        next.balanced !== undefined && nextLayout === 'balanced'
+          ? toggleBalancedSides(baseRoot, nextBalanced)
+          : baseRoot;
       setLayout(nextLayout);
       setThemeId(nextTheme);
       setEdgeStyle(nextEdgeStyle);
+      setBalancedSides(nextBalanced);
       setAutoCollapse(false);
-      setRootNode(displayedRootRef.current);
-      rootNodeRef.current = displayedRootRef.current;
-      persistCode(displayedRootRef.current, nextLayout, nextTheme, nextEdgeStyle);
+      setRootNode(nextRoot);
+      rootNodeRef.current = nextRoot;
+      displayedRootRef.current = nextRoot;
+      persistCode(nextRoot, nextLayout, nextTheme, nextEdgeStyle, nextBalanced);
     },
     [persistCode],
   );
@@ -283,6 +313,7 @@ export default function MdMindmapCanvas({
       root: rootNodeRef.current,
       displayedRoot: displayedRootRef.current,
       layout: layoutRef.current,
+      balancedSides: layoutRef.current === 'balanced' && balancedSidesRef.current,
       theme: getMindmapTheme(themeIdRef.current),
       edgeStyle: edgeStyleRef.current ?? getMindmapTheme(themeIdRef.current).edgeStyle,
       maxNodeWidth,
@@ -442,6 +473,7 @@ export default function MdMindmapCanvas({
       onAddBoundary={() => rendererRef.current?.addBoundary()}
       onStartConnect={() => rendererRef.current?.startConnect()}
       layout={layout}
+      balancedSides={balancedSides}
       themeId={themeId}
       edgeStyle={edgeStyle}
       onStyleChange={handleStyleChange}
@@ -467,6 +499,7 @@ export default function MdMindmapCanvas({
         zoom={zoom}
         onZoomChange={setZoom}
         layout={layout}
+        balancedSides={balancedSides}
         theme={theme}
         edgeStyle={resolvedEdgeStyle}
         maxNodeWidth={maxNodeWidth}

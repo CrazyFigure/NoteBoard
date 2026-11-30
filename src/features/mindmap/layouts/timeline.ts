@@ -9,8 +9,8 @@ import { straightPath } from './linkPaths';
 
 /** 主轴上相邻节点的间距 */
 const TIMELINE_GAP = 44;
-/** 一级节点与其子树之间的纵向间距 */
-const TIMELINE_BRANCH_GAP = 22;
+/** 一级节点与其子树之间的纵向间距（为上方分支悬停添加/折叠按钮留出安全空间） */
+const TIMELINE_BRANCH_GAP = 30;
 /** 主轴末端延伸长度（含箭头） */
 const TIMELINE_TAIL = 30;
 

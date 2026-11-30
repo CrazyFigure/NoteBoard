@@ -417,6 +417,32 @@
   font-weight: 600;
 }
 
+/* 布局面板：双向导图平衡开关行 */
+.nb-mindmap-balance-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--editor-border, #e2e8f0);
+  background: var(--editor-bg, #f8fafc);
+  color: var(--editor-text, #1e293b);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color var(--transition-fast, 120ms ease), border-color var(--transition-fast, 120ms ease), transform var(--transition-fast, 120ms ease);
+}
+
+.nb-mindmap-balance-row:hover {
+  border-color: var(--editor-border-focus, #93c5fd);
+  background: var(--toolbar-hover, rgba(59, 130, 246, 0.06));
+}
+
+.nb-mindmap-balance-row:active {
+  transform: scale(0.99);
+}
+
 /* 布局面板：连线样式分段按钮 */
 .nb-mindmap-edge-option {
   /* 按内容分配宽度：长选项（如「跟随主题」）多占一些，空间不足时再省略 */

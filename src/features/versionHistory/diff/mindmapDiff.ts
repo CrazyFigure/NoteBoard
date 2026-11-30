@@ -43,9 +43,9 @@ function index(root: MindNode): Map<string, Located> {
   return map;
 }
 
-/** 节点自身内容的比较键（不含子节点与折叠状态） */
+/** 节点自身内容的比较键（不含子节点、折叠状态与左右侧标记） */
 function ownKey(node: MindNode): string {
-  const { children: _c, isExpanded: _e, ...rest } = node;
+  const { children: _c, isExpanded: _e, side: _s, ...rest } = node;
   return JSON.stringify(rest, Object.keys(rest).sort());
 }
 
@@ -78,7 +78,7 @@ export function diffMindmaps(base: MindNode | null, target: MindNode): MindmapDi
       marks.set(id, 'mod');
       continue;
     }
-    if (old.parentId !== loc.parentId) {
+    if (old.parentId !== loc.parentId || (old.node.side && loc.node.side && old.node.side !== loc.node.side)) {
       marks.set(id, 'moved');
       continue;
     }

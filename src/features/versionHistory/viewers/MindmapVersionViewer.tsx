@@ -127,6 +127,7 @@ export default function MindmapVersionViewer(props: VersionViewerProps) {
         zoom={zoom}
         onZoomChange={setZoom}
         layout={meta.layout ?? DEFAULT_MINDMAP_LAYOUT}
+        balancedSides={Boolean(meta.balanced)}
         theme={theme}
         edgeStyle={meta.edgeStyle ?? theme.edgeStyle}
         maxNodeWidth={maxNodeWidth}

@@ -12,6 +12,7 @@ import {
 import type { MindmapEdgeStyle, MindmapLayout } from './mindmapTypes';
 import { MINDMAP_EDGE_STYLES, MINDMAP_LAYOUTS, MINDMAP_THEMES } from './mindmapTheme';
 import { Tooltip } from '../../components/Tooltip';
+import { SettingsSwitch } from '../../components/settings/SettingsSwitch';
 
 /** 示意图元素：矩形节点（role 为 'root' 或一级分支序号）与连线 */
 interface DiagramRect {
@@ -108,6 +109,25 @@ const INDENT_SPEC: DiagramSpec = {
   ],
 };
 
+/** 非平衡双向导图结构示意（左右分支数量不对称） */
+const UNBALANCED_SPEC: DiagramSpec = {
+  rects: [
+    { x: 22, y: 16, w: 14, h: 8, role: 'root' },
+    { x: 44, y: 4, w: 14, h: 6, role: 0 },
+    { x: 44, y: 17, w: 14, h: 6, role: 1 },
+    { x: 44, y: 30, w: 14, h: 6, role: 2 },
+    { x: 2, y: 9, w: 14, h: 6, role: 3 },
+    { x: 2, y: 25, w: 14, h: 6, role: 4 },
+  ],
+  paths: [
+    { d: 'M 36 20 C 40 20 40 7 44 7', role: 0 },
+    { d: 'M 36 20 L 44 20', role: 1 },
+    { d: 'M 36 20 C 40 20 40 33 44 33', role: 2 },
+    { d: 'M 22 20 C 18 20 18 12 16 12', role: 3 },
+    { d: 'M 22 20 C 18 20 18 28 16 28', role: 4 },
+  ],
+};
+
 /** 各布局的结构示意 */
 const DIAGRAM_SPECS: Record<MindmapLayout, DiagramSpec> = {
   right: RIGHT_SPEC,
@@ -171,16 +191,18 @@ const DIAGRAM_SPECS: Record<MindmapLayout, DiagramSpec> = {
  */
 export function MindmapLayoutDiagram({
   layout,
+  balancedSides = false,
   width = 22,
   colors,
   strokeWidth = 2.6,
 }: {
   layout: MindmapLayout;
+  balancedSides?: boolean;
   width?: number;
   colors?: string[];
   strokeWidth?: number;
 }) {
-  const spec = DIAGRAM_SPECS[layout] ?? RIGHT_SPEC;
+  const spec = layout === 'balanced' && !balancedSides ? UNBALANCED_SPEC : DIAGRAM_SPECS[layout] ?? RIGHT_SPEC;
   const height = Math.round((width * DIAGRAM_H) / DIAGRAM_W);
   const colorOf = (role: number | 'root' | 'axis') => {
     if (role === 'root' || role === 'axis' || !colors || colors.length === 0) return 'currentColor';
@@ -242,10 +264,13 @@ function EdgeStyleIcon({ edgeStyle }: { edgeStyle: MindmapEdgeStyle }) {
 
 interface MindmapStyleControlsProps {
   layout: MindmapLayout;
+  /** 双向导图是否开启平衡分布 */
+  balancedSides?: boolean;
   themeId: string;
   /** 文档显式选择的连线样式；undefined 表示跟随主题 */
   edgeStyle?: MindmapEdgeStyle;
   onLayoutChange: (layout: MindmapLayout) => void;
+  onBalancedSidesChange?: (balanced: boolean) => void;
   onThemeChange: (themeId: string) => void;
   onEdgeStyleChange: (edgeStyle: MindmapEdgeStyle | undefined) => void;
 }
@@ -365,9 +390,11 @@ const PANEL_LABEL_STYLE: React.CSSProperties = {
 
 export function MindmapStyleControls({
   layout,
+  balancedSides = false,
   themeId,
   edgeStyle,
   onLayoutChange,
+  onBalancedSidesChange,
   onThemeChange,
   onEdgeStyleChange,
 }: MindmapStyleControlsProps) {
@@ -376,21 +403,23 @@ export function MindmapStyleControls({
 
   const activeLayout = MINDMAP_LAYOUTS.find((l) => l.id === layout) ?? MINDMAP_LAYOUTS[0];
   const activeTheme = MINDMAP_THEMES.find((t) => t.id === themeId) ?? MINDMAP_THEMES[0];
+  const activeLayoutLabel =
+    layout === 'balanced' && balancedSides ? '双向平衡图' : activeLayout.name;
 
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginRight: 4 }}>
-      {/* 布局切换：缩略图卡片网格 + 连线样式 */}
+      {/* 布局切换：缩略图卡片网格 + 导图选项 + 连线样式 */}
       <Dropdown
         open={layoutOpen}
         onOpenChange={setLayoutOpen}
         menuStyle={{ width: 320, padding: 8 }}
         trigger={
-          <Tooltip content={`布局：${activeLayout.name}`} side="bottom" sideOffset={4}>
+          <Tooltip content={`布局：${activeLayoutLabel}`} side="bottom" sideOffset={4}>
             <span
               className="nb-mindmap-style-trigger"
               data-active={layoutOpen}
             >
-              <MindmapLayoutDiagram layout={activeLayout.id} width={22} />
+              <MindmapLayoutDiagram layout={activeLayout.id} balancedSides={balancedSides} width={22} />
               <ChevronDown size={11} style={{ opacity: 0.6 }} />
             </span>
           </Tooltip>
@@ -398,30 +427,54 @@ export function MindmapStyleControls({
       >
         <div style={PANEL_LABEL_STYLE}>结构</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
-          {MINDMAP_LAYOUTS.map((item) => (
-            <Tooltip key={item.id} content={item.description} side="bottom" sideOffset={4}>
-              <button
-                type="button"
-                role="menuitemradio"
-                aria-checked={item.id === layout}
-                className="nb-mindmap-layout-card"
-                data-active={item.id === layout}
-                onClick={() => {
-                  onLayoutChange(item.id);
-                  setLayoutOpen(false);
-                }}
-              >
-                <MindmapLayoutDiagram
-                  layout={item.id}
-                  width={66}
-                  colors={activeTheme.branchColors}
-                  strokeWidth={1.8}
-                />
-                <span>{item.name}</span>
-              </button>
-            </Tooltip>
-          ))}
+          {MINDMAP_LAYOUTS.map((item) => {
+            const cardBalanced = item.id === 'balanced' ? (layout === 'balanced' ? balancedSides : false) : false;
+            return (
+              <Tooltip key={item.id} content={item.description} side="bottom" sideOffset={4}>
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={item.id === layout}
+                  className="nb-mindmap-layout-card"
+                  data-active={item.id === layout}
+                  onClick={() => {
+                    onLayoutChange(item.id);
+                    setLayoutOpen(false);
+                  }}
+                >
+                  <MindmapLayoutDiagram
+                    layout={item.id}
+                    balancedSides={cardBalanced}
+                    width={66}
+                    colors={activeTheme.branchColors}
+                    strokeWidth={1.8}
+                  />
+                  <span>{item.name}</span>
+                </button>
+              </Tooltip>
+            );
+          })}
         </div>
+
+        {/* 双向导图：提供类似 XMind 的「平衡导图」开关 */}
+        {layout === 'balanced' && onBalancedSidesChange && (
+          <Tooltip
+            content="开启后自动保持左右两侧分支数量均衡；关闭后可自由拖动分支到任意一侧"
+            side="left"
+            sideOffset={6}
+            delayDuration={100}
+          >
+            <label className="nb-mindmap-balance-row">
+              <span>平衡导图</span>
+              <SettingsSwitch
+                size="sm"
+                checked={balancedSides}
+                ariaLabel="平衡导图"
+                onChange={onBalancedSidesChange}
+              />
+            </label>
+          </Tooltip>
+        )}
 
         <div style={{ ...PANEL_LABEL_STYLE, paddingTop: 12 }}>连线</div>
         <div

@@ -52,6 +52,7 @@ export type MindmapImageFormat = 'png' | 'jpeg';
 export interface MindmapImageExportOptions {
   root: MindNode;
   layout: MindmapLayout;
+  balancedSides?: boolean;
   theme: MindmapTheme;
   edgeStyle: MindmapEdgeStyle;
   maxNodeWidth: number;
@@ -696,6 +697,7 @@ export async function exportMindmapImageBlob(options: MindmapImageExportOptions)
     measure: getSharedTextMeasurer(),
     fontFamily,
     edgeStyle,
+    balancedSides: options.balancedSides,
     defaultTextAlign: options.defaultTextAlign,
     defaultImageFit: options.defaultImageFit,
     imageSize: (src) => {

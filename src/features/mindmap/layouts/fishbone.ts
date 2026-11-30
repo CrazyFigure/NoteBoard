@@ -87,15 +87,19 @@ export function layoutFishbone(root: LayoutNode, colorCount: number): LayoutPlac
       return plan;
     });
 
-    // 3. 根据二级子树向右伸出的最大宽度确定斜骨与脊柱的交点
+    // 3. 根据二级子树与一级标题向右伸出的最大宽度确定斜骨与脊柱的交点，避免宽一级标题压到前一组或鱼头
     const rightReach = rowPlans.reduce(
       (max, p) => Math.max(max, p.boneOffset + FISH_RIB_GAP + p.width),
       0,
     );
-    const spineX = cursors[side] - rightReach - 8;
+    const spineX = cursors[side] - Math.max(rightReach, l1.width / 2 - dx) - 8;
     const boneTopX = spineX - dx;
-    cursors[side] = boneTopX - l1.width / 2 - FISH_COL_GAP;
-    leftmost = Math.min(leftmost, boneTopX - l1.width / 2);
+    const minColX = Math.min(
+      boneTopX - l1.width / 2,
+      ...rowPlans.map((p) => spineX + p.boneOffset + FISH_RIB_GAP),
+    );
+    cursors[side] = minColX - FISH_COL_GAP;
+    leftmost = Math.min(leftmost, minColX);
 
     // 4. 一级节点位于斜骨外端
     l1.x = boneTopX - l1.width / 2;

@@ -17,6 +17,7 @@ import { normalizeMarks } from './mindmapRichText';
 import { normalizeNodeColor } from './mindmapNodeColors';
 import { appendWithLimit, fileLinkName, MAX_NODE_FILES, MAX_NODE_IMAGES, normalizeNodeFiles, normalizeNodeImages } from './mindmapAttachments';
 import { normalizeNodeStructures, pruneMindmapStructures, resolveRangeIndexes } from './mindmapStructures';
+import { resolveBalancedSides } from './mindmapLayout';
 import { cloneMindmapTree, findMindNode, findMindNodeParent, getMindmapTreeStats, getTopLevelMindNodeIds, mapMindmapTree, stringifyMindmapJson, walkMindNodes } from './mindmapTree';
 
 /** 合法布局枚举（用于反序列化时的防御性校验） */
@@ -38,12 +39,14 @@ const VALID_EDGE_STYLES: MindmapEdgeStyle[] = ['curve', 'straight', 'elbow'];
 export const DEFAULT_MINDMAP_LAYOUT: MindmapLayout = 'right';
 export const DEFAULT_MINDMAP_THEME = 'classic';
 
-/** 文档级外观元信息（布局 + 配色主题 + 连线样式） */
+/** 文档级外观元信息（布局 + 配色主题 + 连线样式 + 双向导图平衡选项） */
 export interface MindmapDocumentMeta {
   layout: MindmapLayout;
   theme: string;
   /** 未设置时跟随配色主题 */
   edgeStyle?: MindmapEdgeStyle;
+  /** 双向导图是否开启平衡分布（默认 false，允许自由分布） */
+  balanced?: boolean;
 }
 
 let nextNodeId = 1;
@@ -154,6 +157,7 @@ function normalizeNode(node: Partial<MindNode>): MindNode {
     textColor: normalizeNodeColor(source.textColor),
     // 概要 / 外框 / 联系线只保留结构合法的条目；概要主题子树按同一规则规范化
     ...normalizeNodeStructures(source, normalizeNode),
+    side: source.side === 'left' || source.side === 'right' ? source.side : undefined,
     isExpanded: source.isExpanded !== false,
     children: [],
   }));
@@ -165,7 +169,7 @@ function normalizeNode(node: Partial<MindNode>): MindNode {
  */
 export function serializeMindmapDocument(
   root: MindNode,
-  meta?: { layout?: MindmapLayout; theme?: string; edgeStyle?: MindmapEdgeStyle },
+  meta?: { layout?: MindmapLayout; theme?: string; edgeStyle?: MindmapEdgeStyle; balanced?: boolean },
 ): string {
   const doc: MindmapDocumentData = {
     version: 1,
@@ -175,6 +179,8 @@ export function serializeMindmapDocument(
   };
   // 连线样式只在显式选择时写入，缺省跟随主题
   if (meta?.edgeStyle) doc.edgeStyle = meta.edgeStyle;
+  // 平衡导图开关仅在显式开启时写入，保证向后兼容
+  if (meta?.balanced) doc.balanced = true;
   // 大图/深图使用用户确认的紧凑格式；显式栈同时避免合法深层树触发原生 stringify 栈溢出。
   const stats = getMindmapTreeStats(root);
   return stats.maxDepth > 100 ? stringifyMindmapJson(doc, false, withLegacySummaryText)
@@ -219,6 +225,9 @@ export function parseMindmapDocumentMeta(content: string): MindmapDocumentMeta {
         VALID_EDGE_STYLES.includes(parsed.edgeStyle as MindmapEdgeStyle)
       ) {
         meta.edgeStyle = parsed.edgeStyle as MindmapEdgeStyle;
+      }
+      if (parsed.balanced === true) {
+        meta.balanced = true;
       }
     }
   } catch {
@@ -618,6 +627,8 @@ export function moveMindNodes(
   if (targetId === cloned.id || position === 'inside') {
     const target = findMindNode(cloned, targetId);
     if (!target) return root;
+    // 移入非根节点内部时清除原有的一级侧向标记
+    if (target !== cloned) for (const item of extracted) delete item.side;
     target.children.push(...extracted);
     target.isExpanded = true;
     return cloned;
@@ -626,6 +637,152 @@ export function moveMindNodes(
   // 3. 作为兄弟节点整体插入到目标前 / 后
   const targetParent = findMindNodeParent(cloned, targetId);
   if (!targetParent) return root;
+  if (targetParent.parent !== cloned) for (const item of extracted) delete item.side;
+  const insertIndex = position === 'before' ? targetParent.index : targetParent.index + 1;
+  targetParent.parent.children.splice(insertIndex, 0, ...extracted);
+  return cloned;
+}
+
+/**
+ * 原地固化双向导图一级分支当前所在侧（left / right），避免增删或移动某个分支时其余分支意外跳侧
+ */
+export function stampBalancedSides(root: MindNode, forceBalanced = false): void {
+  const sides = resolveBalancedSides(root.children, forceBalanced);
+  for (const child of root.children) {
+    const side = sides.get(child.id);
+    if (side) child.side = side;
+  }
+}
+
+/**
+ * 切换双向导图「平衡导图」开关时的平滑树迁移：
+ * - 开启平衡导图时，按当前左右侧整理子节点顺序（右侧在前、左侧在后）并清理侧向标记，使数量均衡且最小化跳动
+ * - 关闭平衡导图时，把当前平衡分配的左右侧固化到各一级分支，确保切换瞬间节点位置不变
+ */
+export function toggleBalancedSides(root: MindNode, nextBalanced: boolean): MindNode {
+  const cloned = cloneMindmapTree(root);
+  if (nextBalanced) {
+    const currentSides = resolveBalancedSides(cloned.children, false);
+    const rightNodes: MindNode[] = [];
+    const leftNodes: MindNode[] = [];
+    for (const child of cloned.children) {
+      delete child.side;
+      if (currentSides.get(child.id) === 'left') leftNodes.push(child);
+      else rightNodes.push(child);
+    }
+    cloned.children = [...rightNodes, ...leftNodes];
+    return cloned;
+  }
+  stampBalancedSides(cloned, true);
+  return cloned;
+}
+
+/**
+ * 结合当前布局语境搬移节点：支持双向导图跨侧移动（左右侧自由切换）与平衡模式跨中线重排
+ */
+export function moveMindNodesForLayout(
+  root: MindNode,
+  sourceIds: Iterable<string>,
+  targetId: string,
+  position: 'before' | 'inside' | 'after' = 'after',
+  options?: {
+    layout?: MindmapLayout;
+    balancedSides?: boolean;
+    dropSide?: 'left' | 'right';
+  },
+): MindNode {
+  if (options?.layout !== 'balanced') {
+    return moveMindNodes(root, sourceIds, targetId, position);
+  }
+
+  const ids = getTopLevelMindNodeIds(root, sourceIds);
+  if (ids.length === 0 || ids.some((id) => isMindNodeDescendant(root, id, targetId))) {
+    return root;
+  }
+
+  const forceBalanced = Boolean(options?.balancedSides);
+  const cloned = cloneMindmapTree(root);
+
+  // 先记录移动前各一级分支所在侧：平衡模式用于判断跨侧边界，非平衡模式用于锁定未动分支
+  const prevSides = resolveBalancedSides(cloned.children, forceBalanced);
+  const targetSideBefore = prevSides.get(targetId);
+  if (!forceBalanced) {
+    for (const child of cloned.children) {
+      const side = prevSides.get(child.id);
+      if (side) child.side = side;
+    }
+  }
+
+  // 按文档顺序抽离全部源节点
+  const extracted: MindNode[] = [];
+  for (const id of ids) {
+    const parentInfo = findMindNodeParent(cloned, id);
+    if (!parentInfo) return root;
+    extracted.push(...parentInfo.parent.children.splice(parentInfo.index, 1));
+  }
+
+  // 落点在中心主题：按 dropSide 归入左侧或右侧末尾
+  if (targetId === cloned.id) {
+    const targetSide = options?.dropSide ?? 'right';
+    if (forceBalanced) {
+      for (const item of extracted) delete item.side;
+      if (targetSide === 'left') {
+        cloned.children.push(...extracted);
+      } else {
+        const newSplit = Math.ceil((cloned.children.length + extracted.length) / 2);
+        const insertIndex = Math.max(0, newSplit - extracted.length);
+        cloned.children.splice(insertIndex, 0, ...extracted);
+      }
+    } else {
+      for (const item of extracted) item.side = targetSide;
+      if (targetSide === 'right') {
+        let insertIndex = 0;
+        cloned.children.forEach((child, idx) => {
+          if (child.side !== 'left') insertIndex = idx + 1;
+        });
+        cloned.children.splice(insertIndex, 0, ...extracted);
+      } else {
+        cloned.children.push(...extracted);
+      }
+    }
+    cloned.isExpanded = true;
+    return cloned;
+  }
+
+  // 落点在普通节点内部：降级为子孙，清除一级侧向标记
+  if (position === 'inside') {
+    const target = findMindNode(cloned, targetId);
+    if (!target) return root;
+    for (const item of extracted) delete item.side;
+    target.children.push(...extracted);
+    target.isExpanded = true;
+    return cloned;
+  }
+
+  // 落点在目标节点前 / 后
+  const targetParent = findMindNodeParent(cloned, targetId);
+  if (!targetParent) return root;
+
+  if (targetParent.parent === cloned) {
+    let insertIndex = position === 'before' ? targetParent.index : targetParent.index + 1;
+    if (forceBalanced) {
+      for (const item of extracted) delete item.side;
+      const newSplit = Math.ceil((cloned.children.length + extracted.length) / 2);
+      // 跨侧拖到右侧最末项下方或左侧首项上方时，确保落入目标所在侧
+      if (targetSideBefore === 'right' && position === 'after' && insertIndex >= newSplit) {
+        insertIndex = Math.max(0, newSplit - extracted.length);
+      } else if (targetSideBefore === 'left' && position === 'before' && insertIndex < newSplit) {
+        insertIndex = Math.min(cloned.children.length, newSplit);
+      }
+    } else {
+      const targetSide = targetParent.parent.children[targetParent.index]?.side === 'left' ? 'left' : 'right';
+      for (const item of extracted) item.side = targetSide;
+    }
+    cloned.children.splice(insertIndex, 0, ...extracted);
+    return cloned;
+  }
+
+  for (const item of extracted) delete item.side;
   const insertIndex = position === 'before' ? targetParent.index : targetParent.index + 1;
   targetParent.parent.children.splice(insertIndex, 0, ...extracted);
   return cloned;
@@ -655,6 +812,7 @@ export function moveMindNode(
   if (targetId === cloned.id || position === 'inside') {
     const target = findMindNode(cloned, targetId);
     if (!target) return root;
+    if (target !== cloned) delete extracted.side;
     target.children.push(extracted);
     target.isExpanded = true;
     return cloned;
@@ -663,6 +821,13 @@ export function moveMindNode(
   // 3. 作为兄弟节点插入 (before / after)
   const targetParent = findMindNodeParent(cloned, targetId);
   if (targetParent) {
+    if (targetParent.parent !== cloned) {
+      delete extracted.side;
+    } else {
+      const siblingSide = targetParent.parent.children[targetParent.index]?.side;
+      if (siblingSide) extracted.side = siblingSide;
+      else delete extracted.side;
+    }
     const insertIndex = position === 'before' ? targetParent.index : targetParent.index + 1;
     targetParent.parent.children.splice(insertIndex, 0, extracted);
   } else {

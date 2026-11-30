@@ -14,6 +14,9 @@ import {
   importFromXmindZip,
   moveMindNode,
   moveMindNodes,
+  moveMindNodesForLayout,
+  stampBalancedSides,
+  toggleBalancedSides,
   isMindNodeDescendant,
 } from '@/features/mindmap/mindmapConverter';
 import type { MindNode } from '@/features/mindmap/mindmapTypes';
@@ -353,5 +356,101 @@ describe('多选节点批量移动 moveMindNodes', () => {
     expect(moveMindNodes(tree, ['a', 'b'], 'a2', 'inside')).toBe(tree);
     expect(moveMindNodes(tree, ['a', 'b'], 'b', 'after')).toBe(tree);
     expect(moveMindNodes(tree, ['root'], 'c', 'inside')).toBe(tree);
+  });
+});
+
+describe('双向导图节点移动与平衡开关', () => {
+  const makeTenTree = (): MindNode => ({
+    id: 'root',
+    text: '中心主题',
+    children: Array.from({ length: 10 }, (_, i) => ({ id: `n${i + 1}`, text: `${i + 1}`, children: [] })),
+  });
+
+  test('非平衡模式下可自由跨侧移动节点且不改变其他节点所在侧', () => {
+    const tree = makeTenTree();
+    // 初始 1..5 在右，6..10 在左；将 n6 移到右侧 n5 之后
+    const moved = moveMindNodesForLayout(tree, ['n6'], 'n5', 'after', {
+      layout: 'balanced',
+      balancedSides: false,
+    });
+    expect(moved.children.filter((c) => c.side === 'right').map((c) => c.id)).toEqual(['n1', 'n2', 'n3', 'n4', 'n5', 'n6']);
+    expect(moved.children.filter((c) => c.side === 'left').map((c) => c.id)).toEqual(['n7', 'n8', 'n9', 'n10']);
+
+    // 拖到中心主题左侧留白时自动归入左侧
+    const toLeftRoot = moveMindNodesForLayout(moved, ['n1'], 'root', 'inside', {
+      layout: 'balanced',
+      balancedSides: false,
+      dropSide: 'left',
+    });
+    expect(toLeftRoot.children.filter((c) => c.side === 'right').map((c) => c.id)).toEqual(['n2', 'n3', 'n4', 'n5', 'n6']);
+    expect(toLeftRoot.children.filter((c) => c.side === 'left').map((c) => c.id)).toEqual(['n7', 'n8', 'n9', 'n10', 'n1']);
+
+    // 移入深层子节点内部后清除一级 side 标记
+    const treeWithSub: MindNode = {
+      id: 'root',
+      text: '中心',
+      children: [
+        { id: 'a', text: 'A', side: 'right', children: [] },
+        { id: 'b', text: 'B', side: 'left', children: [] },
+      ],
+    };
+    const nested = moveMindNodesForLayout(treeWithSub, ['b'], 'a', 'inside', {
+      layout: 'balanced',
+      balancedSides: false,
+    });
+    expect(nested.children[0].children[0].side).toBeUndefined();
+  });
+
+  test('平衡模式下跨中线拖放仍能落入目标侧并维持数量均衡', () => {
+    const tree: MindNode = {
+      id: 'root',
+      text: '中心',
+      children: [
+        { id: 'a', text: 'A', children: [] },
+        { id: 'b', text: 'B', children: [] },
+        { id: 'c', text: 'C', children: [] },
+        { id: 'd', text: 'D', children: [] },
+      ],
+    };
+    // C（左侧首个）拖到 B（右侧最末）下方 -> C 进入右侧末尾，B 移至左侧首位
+    const movedToRight = moveMindNodesForLayout(tree, ['c'], 'b', 'after', {
+      layout: 'balanced',
+      balancedSides: true,
+    });
+    expect(movedToRight.children.map((n) => n.id)).toEqual(['a', 'c', 'b', 'd']);
+
+    // B（右侧最末）拖到 C（左侧首个）上方 -> B 进入左侧首位，C 移至右侧
+    const movedToLeft = moveMindNodesForLayout(tree, ['b'], 'c', 'before', {
+      layout: 'balanced',
+      balancedSides: true,
+    });
+    expect(movedToLeft.children.map((n) => n.id)).toEqual(['a', 'c', 'b', 'd']);
+  });
+
+  test('toggleBalancedSides 与 stampBalancedSides 平滑切换开关', () => {
+    const unbalanced: MindNode = {
+      id: 'root',
+      text: '中心',
+      children: [
+        { id: 'r1', text: 'R1', side: 'right', children: [] },
+        { id: 'l1', text: 'L1', side: 'left', children: [] },
+        { id: 'r2', text: 'R2', side: 'right', children: [] },
+        { id: 'r3', text: 'R3', side: 'right', children: [] },
+      ],
+    };
+    // 开启平衡：先排右侧再排左侧，并清除 side 标记
+    const balanced = toggleBalancedSides(unbalanced, true);
+    expect(balanced.children.map((n) => n.id)).toEqual(['r1', 'r2', 'r3', 'l1']);
+    expect(balanced.children.every((n) => n.side === undefined)).toBe(true);
+
+    // 关闭平衡：将当前平衡分配的左右侧固化到各一级分支
+    const backToUnbalanced = toggleBalancedSides(balanced, false);
+    expect(backToUnbalanced.children.map((n) => n.side)).toEqual(['right', 'right', 'left', 'left']);
+
+    // stampBalancedSides 仅填补未设置侧向的树
+    const unstamped = makeTenTree();
+    stampBalancedSides(unstamped, false);
+    expect(unstamped.children.slice(0, 5).every((n) => n.side === 'right')).toBe(true);
+    expect(unstamped.children.slice(5).every((n) => n.side === 'left')).toBe(true);
   });
 });

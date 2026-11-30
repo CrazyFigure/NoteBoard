@@ -77,6 +77,7 @@ export interface ExportMindmapImageOptions {
   root: MindNode;
   displayedRoot: MindNode;
   layout: MindmapLayout;
+  balancedSides?: boolean;
   theme: MindmapTheme;
   edgeStyle: MindmapEdgeStyle;
   maxNodeWidth: number;
@@ -93,6 +94,7 @@ export async function exportMindmapAsImage(options: ExportMindmapImageOptions): 
     root,
     displayedRoot,
     layout,
+    balancedSides,
     theme,
     edgeStyle,
     maxNodeWidth,
@@ -116,6 +118,7 @@ export async function exportMindmapAsImage(options: ExportMindmapImageOptions): 
     const blob = await exportMindmapImageBlob({
       root: imageRoot,
       layout,
+      balancedSides,
       theme,
       edgeStyle,
       maxNodeWidth,

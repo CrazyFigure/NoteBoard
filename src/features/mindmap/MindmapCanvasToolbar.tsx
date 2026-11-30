@@ -44,9 +44,15 @@ export interface MindmapCanvasToolbarProps {
   onAddBoundary: () => void;
   onStartConnect: () => void;
   layout: MindmapLayout;
+  balancedSides?: boolean;
   themeId: string;
   edgeStyle?: MindmapEdgeStyle;
-  onStyleChange: (next: { layout?: MindmapLayout; theme?: string; edgeStyle?: MindmapEdgeStyle | null }) => void;
+  onStyleChange: (next: {
+    layout?: MindmapLayout;
+    theme?: string;
+    edgeStyle?: MindmapEdgeStyle | null;
+    balanced?: boolean;
+  }) => void;
   onImportFile: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onExportXmind: () => void;
   onExportMarkdown: () => void;
@@ -80,6 +86,7 @@ export function MindmapCanvasToolbar({
   onAddBoundary,
   onStartConnect,
   layout,
+  balancedSides = false,
   themeId,
   edgeStyle,
   onStyleChange,
@@ -220,9 +227,11 @@ export function MindmapCanvasToolbar({
         {showCanvasControls && !readOnly && (
           <MindmapStyleControls
             layout={layout}
+            balancedSides={balancedSides}
             themeId={themeId}
             edgeStyle={edgeStyle}
             onLayoutChange={(nextLayout) => onStyleChange({ layout: nextLayout })}
+            onBalancedSidesChange={(nextBalanced) => onStyleChange({ balanced: nextBalanced })}
             onThemeChange={(nextTheme) => onStyleChange({ theme: nextTheme })}
             onEdgeStyleChange={(nextEdgeStyle) => onStyleChange({ edgeStyle: nextEdgeStyle ?? null })}
           />

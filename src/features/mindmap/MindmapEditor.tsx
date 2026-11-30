@@ -20,6 +20,7 @@ import {
   parseMindmapDocument,
   parseMindmapDocumentMeta,
   serializeMindmapDocument,
+  toggleBalancedSides,
   DEFAULT_MINDMAP_LAYOUT,
   DEFAULT_MINDMAP_THEME,
 } from './mindmapConverter';
@@ -112,6 +113,10 @@ export function MindmapEditor({ docKey }: MindmapEditorProps) {
   const [edgeStyle, setEdgeStyle] = useState<MindmapEdgeStyle | undefined>(
     () => parseMindmapDocumentMeta(doc?.content ?? '').edgeStyle,
   );
+  // 双向导图是否开启平衡分布（默认 false，允许自由拖放到任意一侧）
+  const [balancedSides, setBalancedSides] = useState<boolean>(
+    () => Boolean(parseMindmapDocumentMeta(doc?.content ?? '').balanced),
+  );
   const theme = getMindmapTheme(themeId);
   const resolvedEdgeStyle = edgeStyle ?? theme.edgeStyle;
   // 节点最大宽度设置：未手动拉伸的节点随设置实时重新排版
@@ -160,6 +165,8 @@ export function MindmapEditor({ docKey }: MindmapEditorProps) {
   themeIdRef.current = themeId;
   const edgeStyleRef = useRef<MindmapEdgeStyle | undefined>(edgeStyle);
   edgeStyleRef.current = edgeStyle;
+  const balancedSidesRef = useRef<boolean>(balancedSides);
+  balancedSidesRef.current = balancedSides;
   // 全局搜索栏的匹配高亮（导图与大纲两种视图共用）
   const [searchHighlight, setSearchHighlight] = useState<MindmapSearchHighlight>(EMPTY_MINDMAP_SEARCH_HIGHLIGHT);
   // 搜索替换提交新树走与手动编辑相同的落盘/历史链路（函数在下方定义，经 ref 读取最新版本）
@@ -181,6 +188,7 @@ export function MindmapEditor({ docKey }: MindmapEditorProps) {
         setLayout(meta.layout);
         setThemeId(meta.theme);
         setEdgeStyle(meta.edgeStyle);
+        setBalancedSides(Boolean(meta.balanced));
         setContent(docKey, entry.content);
         setDirty(docKey, true);
         setTabDirty(docKey, true);
@@ -214,6 +222,7 @@ export function MindmapEditor({ docKey }: MindmapEditorProps) {
           layout: layoutRef.current,
           theme: themeIdRef.current,
           edgeStyle: edgeStyleRef.current,
+          balanced: layoutRef.current === 'balanced' && balancedSidesRef.current,
         });
         submitCapturedContent(docKey, { instanceId, revision: getDocumentRevision(docKey), content });
         return { docKey, instanceId, revision: getDocumentRevision(docKey), content };
@@ -260,6 +269,7 @@ export function MindmapEditor({ docKey }: MindmapEditorProps) {
       setLayout(meta.layout);
       setThemeId(meta.theme);
       setEdgeStyle(meta.edgeStyle);
+      setBalancedSides(Boolean(meta.balanced));
     }
   }, [docKey]);
 
@@ -270,6 +280,7 @@ export function MindmapEditor({ docKey }: MindmapEditorProps) {
       nextLayout: MindmapLayout,
       nextTheme: string,
       nextEdgeStyle: MindmapEdgeStyle | undefined,
+      nextBalanced: boolean,
     ) => {
       // 🔴 S12：真实修改推进内容版本（会话屏障校验用）
       bumpDocumentRevision(docKey);
@@ -277,6 +288,7 @@ export function MindmapEditor({ docKey }: MindmapEditorProps) {
         layout: nextLayout,
         theme: nextTheme,
         edgeStyle: nextEdgeStyle,
+        balanced: nextLayout === 'balanced' && nextBalanced,
       });
       setContent(docKey, serialized);
       setDirty(docKey, true);
@@ -300,27 +312,48 @@ export function MindmapEditor({ docKey }: MindmapEditorProps) {
       rootNodeRef.current = newRoot;
       displayedRootRef.current = newRoot;
       setRootNode(newRoot);
-      persistDocument(newRoot, layoutRef.current, themeIdRef.current, edgeStyleRef.current);
+      persistDocument(
+        newRoot,
+        layoutRef.current,
+        themeIdRef.current,
+        edgeStyleRef.current,
+        balancedSidesRef.current,
+      );
     },
     [persistDocument],
   );
   handleRootChangeRef.current = handleRootChange;
 
-  // 切换布局 / 配色主题 / 连线样式并即时持久化（edgeStyle 传 null 表示改回跟随主题）
+  // 切换布局 / 配色主题 / 连线样式 / 平衡开关并即时持久化（edgeStyle 传 null 表示改回跟随主题）
   const handleStyleChange = useCallback(
-    (next: { layout?: MindmapLayout; theme?: string; edgeStyle?: MindmapEdgeStyle | null }) => {
+    (next: {
+      layout?: MindmapLayout;
+      theme?: string;
+      edgeStyle?: MindmapEdgeStyle | null;
+      balanced?: boolean;
+    }) => {
       const nextLayout = next.layout ?? layoutRef.current;
       const nextTheme = next.theme ?? themeIdRef.current;
       const nextEdgeStyle =
         next.edgeStyle === undefined ? edgeStyleRef.current : next.edgeStyle ?? undefined;
+      const nextBalanced =
+        nextLayout === 'balanced' ? (next.balanced ?? balancedSidesRef.current) : false;
+      // 仅在切换「平衡导图」开关时平滑整理当前节点树，避免切换瞬间节点位置乱跳
+      const baseRoot = displayedRootRef.current;
+      const nextRoot =
+        next.balanced !== undefined && nextLayout === 'balanced'
+          ? toggleBalancedSides(baseRoot, nextBalanced)
+          : baseRoot;
       setLayout(nextLayout);
       setThemeId(nextTheme);
       setEdgeStyle(nextEdgeStyle);
+      setBalancedSides(nextBalanced);
       setAutoCollapse(false);
-      setRootNode(displayedRootRef.current);
+      setRootNode(nextRoot);
       autoCollapseRef.current = false;
-      rootNodeRef.current = displayedRootRef.current;
-      persistDocument(displayedRootRef.current, nextLayout, nextTheme, nextEdgeStyle);
+      rootNodeRef.current = nextRoot;
+      displayedRootRef.current = nextRoot;
+      persistDocument(nextRoot, nextLayout, nextTheme, nextEdgeStyle, nextBalanced);
     },
     [persistDocument],
   );
@@ -375,6 +408,7 @@ export function MindmapEditor({ docKey }: MindmapEditorProps) {
       root: rootNodeRef.current,
       displayedRoot: displayedRootRef.current,
       layout,
+      balancedSides,
       theme,
       edgeStyle: resolvedEdgeStyle,
       maxNodeWidth,
@@ -465,6 +499,7 @@ export function MindmapEditor({ docKey }: MindmapEditorProps) {
         onAddBoundary={() => rendererRef.current?.addBoundary()}
         onStartConnect={() => rendererRef.current?.startConnect()}
         layout={layout}
+        balancedSides={balancedSides}
         themeId={themeId}
         edgeStyle={edgeStyle}
         onStyleChange={handleStyleChange}
@@ -486,6 +521,7 @@ export function MindmapEditor({ docKey }: MindmapEditorProps) {
             zoom={zoom}
             onZoomChange={setZoom}
             layout={layout}
+            balancedSides={balancedSides}
             theme={theme}
             edgeStyle={resolvedEdgeStyle}
             maxNodeWidth={maxNodeWidth}

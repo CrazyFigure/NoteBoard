@@ -477,6 +477,8 @@ export function OutlinerEditor({ root, onChange, searchHighlight, docKey }: Outl
     const newNode: MindNode = {
       id: generateNodeId(),
       text: '',
+      // 保留同级一级分支的左右侧标记，避免大纲新增节点跳到导图另一侧
+      ...(item.parent?.id === root.id && item.node.side ? { side: item.node.side } : {}),
       isExpanded: true,
       children: [],
     };
@@ -511,6 +513,8 @@ export function OutlinerEditor({ root, onChange, searchHighlight, docKey }: Outl
       const prevSibling = parent?.children[item.indexInParent - 1];
       if (!parent || !prevSibling || prevSibling.id !== prevSiblingId) return;
       const [extracted] = parent.children.splice(item.indexInParent, 1);
+      // 降级为子分支后不再是一级分支，清除侧向标记
+      delete extracted.side;
       if (!prevSibling.children) prevSibling.children = [];
       prevSibling.children.push(extracted);
       prevSibling.isExpanded = true;
@@ -532,6 +536,8 @@ export function OutlinerEditor({ root, onChange, searchHighlight, docKey }: Outl
       const idx = parent.children.findIndex((c) => c.id === item.node.id);
       if (idx === -1) return;
       const [extracted] = parent.children.splice(idx, 1);
+      // 升级为根节点直接子分支时继承原父分支所在侧
+      if (parentInfo.parent === cloned && parent.side) extracted.side = parent.side;
       parentInfo.parent.children.splice(parentInfo.index + 1, 0, extracted);
     });
 

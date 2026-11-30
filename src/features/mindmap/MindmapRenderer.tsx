@@ -27,13 +27,14 @@ import type {
   MindmapImageFit,
   MindmapTextAlign,
 } from './mindmapTypes';
-import { generateNodeId, moveMindNodes } from './mindmapConverter';
+import { generateNodeId, moveMindNodesForLayout, stampBalancedSides } from './mindmapConverter';
 import { cloneMindmapTree, findMindNode, findMindNodeParent, getTopLevelMindNodeIds, walkMindNodes } from './mindmapTree';
 import { getMindmapViewport, isMindmapNodeVisible, isMindmapLinkVisible } from './mindmapViewport';
 import {
   attachmentMinWidth,
   computeMindmapLayout,
   clampManualWidth,
+  resolveBalancedSides,
   titleBlockHeight,
   GALLERY_TOP_GAP,
   type LayoutNode,
@@ -109,6 +110,8 @@ interface MindmapRendererProps {
   onZoomChange: (zoom: number) => void;
   /** 排布布局 */
   layout: MindmapLayout;
+  /** 双向导图是否开启平衡分布（默认 false，允许自由分布） */
+  balancedSides?: boolean;
   /** 配色主题 */
   theme: MindmapTheme;
   /** 连线样式（已合并文档设置与主题默认值） */
@@ -179,10 +182,187 @@ function isMultiSelectModifier(e: { ctrlKey: boolean; metaKey: boolean }): boole
   return USES_COMMAND_KEY ? e.metaKey : e.ctrlKey;
 }
 
-interface DropTargetState {
+export interface DropTargetState {
   targetId: string;
   pos: DropPosition;
   targetLayout: LayoutNode;
+  /** 双向导图拖放到中心主题时的目标侧 */
+  dropSide?: 'left' | 'right';
+}
+
+/** 计算点到矩形边界的欧氏距离（点在矩形内时返回 0） */
+function rectDistance(x: number, y: number, rx: number, ry: number, rw: number, rh: number): number {
+  const dx = x < rx ? rx - x : x > rx + rw ? x - (rx + rw) : 0;
+  const dy = y < ry ? ry - y : y > ry + rh ? y - (ry + rh) : 0;
+  return Math.hypot(dx, dy);
+}
+
+/**
+ * 依据当前布局与节点延伸方向查找最近有效拖放目标：
+ * 1. 先按方向自适应扩展热区匹配目标节点，并用矩形边距离防止小邻居抢占大节点命中
+ * 2. 若落在同级子树间的较大空隙或双向导图中心主题两侧留白，再进行间隙兜底匹配
+ */
+export function findMindmapDropTarget(
+  nodes: readonly LayoutNode[],
+  worldX: number,
+  worldY: number,
+  sourceId: string,
+  descendantIds: ReadonlySet<string>,
+  layout: MindmapLayout,
+): DropTargetState | null {
+  let closest: DropTargetState | null = null;
+  let minScore = Infinity;
+
+  for (const lNode of nodes) {
+    const tId = lNode.node.id;
+    if (tId === sourceId || descendantIds.has(tId)) continue;
+
+    const nx = lNode.x;
+    const ny = lNode.y;
+    const nw = lNode.width;
+    const nh = lNode.height;
+    const nLevel = lNode.level;
+
+    // 根据子节点展开方向决定主热区扩展方向，保证向左/向上/向下布局同样顺手
+    let padLeft = 24;
+    let padRight = 24;
+    let padTop = 26;
+    let padBottom = 26;
+    if (nLevel === 0 && layout === 'balanced') {
+      padLeft = 64;
+      padRight = 64;
+      padTop = 36;
+      padBottom = 36;
+    } else if (lNode.childSide === 'left') {
+      padLeft = 64;
+    } else if (lNode.childSide === 'top') {
+      padTop = 48;
+    } else if (lNode.childSide === 'bottom') {
+      padBottom = 48;
+    } else {
+      padRight = 64;
+    }
+
+    if (
+      worldX >= nx - padLeft &&
+      worldX <= nx + nw + padRight &&
+      worldY >= ny - padTop &&
+      worldY <= ny + nh + padBottom
+    ) {
+      const centerDist = Math.hypot(worldX - (nx + nw / 2), worldY - (ny + nh / 2));
+      const score = rectDistance(worldX, worldY, nx, ny, nw, nh) + centerDist * 0.001;
+      if (score < minScore) {
+        minScore = score;
+        let pos: DropPosition = 'inside';
+        let dropSide: 'left' | 'right' | undefined;
+
+        if (nLevel === 0 || lNode.summaryOf) {
+          pos = 'inside';
+          if (nLevel === 0 && layout === 'balanced') {
+            dropSide = worldX < nx + nw / 2 ? 'left' : 'right';
+          }
+        } else if (lNode.siblingFlow !== 'down') {
+          if (
+            (lNode.childSide === 'bottom' && worldY > ny + nh + 6) ||
+            (lNode.childSide === 'top' && worldY < ny - 6)
+          ) {
+            pos = 'inside';
+          } else {
+            const ratio = (worldX - nx) / Math.max(1, nw);
+            const nearStart = ratio < 0.25;
+            const nearEnd = ratio > 0.75;
+            if (lNode.siblingFlow === 'right') {
+              pos = nearStart ? 'before' : nearEnd ? 'after' : 'inside';
+            } else {
+              pos = nearEnd ? 'before' : nearStart ? 'after' : 'inside';
+            }
+          }
+        } else if (
+          (lNode.childSide === 'right' && worldX > nx + nw + 6) ||
+          (lNode.childSide === 'left' && worldX < nx - 6)
+        ) {
+          pos = 'inside';
+        } else if (worldY < ny + nh * 0.32) {
+          pos = 'before';
+        } else if (worldY > ny + nh * 0.68) {
+          pos = 'after';
+        } else {
+          pos = 'inside';
+        }
+
+        closest = { targetId: tId, pos, targetLayout: lNode, dropSide };
+      }
+    }
+  }
+
+  if (closest) return closest;
+
+  // 同级子树较大时，兄弟卡片间的留白区仍可吸附到最邻近兄弟的前 / 后
+  let gapBest: DropTargetState | null = null;
+  let gapMin = Infinity;
+  for (const lNode of nodes) {
+    const tId = lNode.node.id;
+    if (lNode.level === 0 || lNode.summaryOf || tId === sourceId || descendantIds.has(tId)) continue;
+    const { x: nx, y: ny, width: nw, height: nh } = lNode;
+    if (lNode.siblingFlow === 'down') {
+      if (worldX >= nx - 24 && worldX <= nx + nw + 24 && worldY >= ny - 120 && worldY <= ny + nh + 120) {
+        const d = rectDistance(worldX, worldY, nx, ny, nw, nh);
+        if (d < gapMin) {
+          gapMin = d;
+          gapBest = {
+            targetId: tId,
+            pos: worldY < ny + nh / 2 ? 'before' : 'after',
+            targetLayout: lNode,
+          };
+        }
+      }
+    } else if (worldY >= ny - 24 && worldY <= ny + nh + 24 && worldX >= nx - 120 && worldX <= nx + nw + 120) {
+      const d = rectDistance(worldX, worldY, nx, ny, nw, nh);
+      if (d < gapMin) {
+        gapMin = d;
+        const pos = (lNode.siblingFlow === 'right') === (worldX < nx + nw / 2) ? 'before' : 'after';
+        gapBest = { targetId: tId, pos, targetLayout: lNode };
+      }
+    }
+  }
+  if (gapBest) return gapBest;
+
+  // 双向导图空侧兜底：拖向中心主题左侧或右侧留白区域时直接归入对应一侧
+  if (layout === 'balanced') {
+    const rootNode = nodes.find((n) => n.level === 0 && !n.summaryOf);
+    if (
+      rootNode &&
+      worldX >= rootNode.x - 160 &&
+      worldX <= rootNode.x + rootNode.width + 160 &&
+      worldY >= rootNode.y - 72 &&
+      worldY <= rootNode.y + rootNode.height + 72
+    ) {
+      return {
+        targetId: rootNode.node.id,
+        pos: 'inside',
+        targetLayout: rootNode,
+        dropSide: worldX < rootNode.x + rootNode.width / 2 ? 'left' : 'right',
+      };
+    }
+  }
+
+  return null;
+}
+
+/** 判断两棵树在结构位置（父子、兄弟次序、展开状态与一级侧向）上是否完全一致，避免无实际位移产生空撤销步 */
+function isSameTreePlacement(a: MindNode, b: MindNode): boolean {
+  const stack: Array<[MindNode, MindNode]> = [[a, b]];
+  while (stack.length > 0) {
+    const [na, nb] = stack.pop()!;
+    if (na.id !== nb.id || na.side !== nb.side || (na.isExpanded !== false) !== (nb.isExpanded !== false)) {
+      return false;
+    }
+    if (na.children.length !== nb.children.length) return false;
+    for (let i = 0; i < na.children.length; i += 1) {
+      stack.push([na.children[i], nb.children[i]]);
+    }
+  }
+  return true;
 }
 
 /** 节点宽度拉伸会话 */
@@ -420,6 +600,7 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
   zoom,
   onZoomChange,
   layout,
+  balancedSides = false,
   theme,
   edgeStyle,
   maxNodeWidth,
@@ -437,6 +618,10 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
   embeddedRef.current = embedded;
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+  const balancedSidesRef = useRef(balancedSides);
+  balancedSidesRef.current = balancedSides;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadTargetNodeIdRef = useRef<string | null>(null);
 
@@ -720,11 +905,13 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
         defaultTextAlign,
         defaultImageFit,
         imageSize: getImageSize,
+        balancedSides,
       }),
     // fontVersion / imageSizeVersion 不参与计算：字体加载完成、图片尺寸测得后仅用于强制重新排版
     [
       root,
       layout,
+      balancedSides,
       theme.branchColors.length,
       maxNodeWidth,
       fontFamily,
@@ -1086,10 +1273,40 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
       if (commitCurrent && editingTarget) {
         setNodeTextById(cloned, editingTarget, committed.text, committed.marks);
       }
-      inserted =
-        effectiveMode === 'child'
-          ? insertChildNode(cloned, anchorId, newNode)
-          : insertSiblingNode(cloned, anchorId, newNode);
+      if (layout === 'balanced' && !balancedSides) {
+        // 非平衡双向导图：先固化现有各一级分支所在侧，确保新增分支时原有节点不跳侧
+        stampBalancedSides(cloned, false);
+        if (effectiveMode === 'sibling') {
+          const anchorInfo = findMindNodeParent(cloned, anchorId);
+          if (anchorInfo?.parent === cloned) {
+            newNode.side = anchorInfo.parent.children[anchorInfo.index]?.side === 'left' ? 'left' : 'right';
+          }
+        } else if (anchorId === cloned.id) {
+          const sides = resolveBalancedSides(cloned.children, false);
+          let rightCount = 0;
+          let leftCount = 0;
+          for (const side of sides.values()) {
+            if (side === 'left') leftCount += 1;
+            else rightCount += 1;
+          }
+          newNode.side = leftCount < rightCount ? 'left' : 'right';
+        }
+      }
+      if (effectiveMode === 'child') {
+        if (anchorId === cloned.id && layout === 'balanced' && !balancedSides && newNode.side === 'right') {
+          let insertAt = 0;
+          cloned.children.forEach((c, idx) => {
+            if (c.side !== 'left') insertAt = idx + 1;
+          });
+          cloned.children.splice(insertAt, 0, newNode);
+          cloned.isExpanded = true;
+          inserted = true;
+        } else {
+          inserted = insertChildNode(cloned, anchorId, newNode);
+        }
+      } else {
+        inserted = insertSiblingNode(cloned, anchorId, newNode);
+      }
     });
 
     if (!inserted) return;
@@ -1121,6 +1338,10 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
     const firstTopic = summaryTopicRefs.get(ids[0]);
     const parentId = firstTopic ? firstTopic.ownerId : findParentNode(root, ids[0])?.id;
     updateTree((cloned) => {
+      if (layout === 'balanced' && !balancedSides) {
+        // 非平衡双向导图：删除前先固化其余一级分支所在侧，防止删除后对面分支跳侧
+        stampBalancedSides(cloned, false);
+      }
       for (const id of ids) {
         const topicRef = summaryTopicRefs.get(id);
         if (topicRef) {
@@ -1807,9 +2028,9 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
 
     e.stopPropagation();
 
-    // 记录拖拽会话并捕获指针
+    // 在画布容器上捕获指针，避免拖动途中子节点样式或挂载变化导致丢帧或失去释放事件
     try {
-      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      (containerRef.current ?? (e.currentTarget as HTMLElement)).setPointerCapture(e.pointerId);
     } catch {
       // ignore
     }
@@ -1922,83 +2143,23 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
     const worldX = (point.x - rect.left - panRef.current.x) / zoomRef.current;
     const worldY = (point.y - rect.top - panRef.current.y) / zoomRef.current;
 
-    // 寻找最近有效落点目标 (严格过滤自身及所有子孙节点，防止成环)
-    let closest: DropTargetState | null = null;
-    let minDistance = Infinity;
-
-    for (const lNode of nodes) {
-      const tId = lNode.node.id;
-      if (
-        tId === session.sourceNode.id ||
-        session.descendantIds.has(tId)
-      ) {
-        continue;
-      }
-
-      const nx = lNode.x;
-      const ny = lNode.y;
-      const nw = lNode.width;
-      const nh = lNode.height;
-      const nLevel = lNode.level;
-
-      // 判定区域范围扩展容差
-      const paddingH = 64;
-      const paddingV = 26;
-
-      if (
-        worldX >= nx - 24 &&
-        worldX <= nx + nw + paddingH &&
-        worldY >= ny - paddingV &&
-        worldY <= ny + nh + paddingV
-      ) {
-        const centerX = nx + nw / 2;
-        const centerY = ny + nh / 2;
-        const dist = Math.hypot(worldX - centerX, worldY - centerY);
-
-        if (dist < minDistance) {
-          minDistance = dist;
-          let pos: DropPosition = 'inside';
-
-          if (nLevel === 0 || lNode.summaryOf) {
-            // 根节点与概要主题没有同级，仅允许作为子分支挂载
-            pos = 'inside';
-          } else if (lNode.siblingFlow !== 'down') {
-            // 同级横向排列（组织图 / 时间轴 / 鱼骨图）：按水平位置判定前后
-            const ratio = (worldX - nx) / Math.max(1, nw);
-            const nearStart = ratio < 0.25;
-            const nearEnd = ratio > 0.75;
-            if (lNode.siblingFlow === 'right') {
-              pos = nearStart ? 'before' : nearEnd ? 'after' : 'inside';
-            } else {
-              pos = nearEnd ? 'before' : nearStart ? 'after' : 'inside';
-            }
-          } else {
-            // 顶部 32% 范围或上方边界 -> 作为前置同级兄弟节点
-            if (worldY < ny + nh * 0.32) {
-              pos = 'before';
-            }
-            // 底部 32% 范围或下方边界 -> 作为后置同级兄弟节点
-            else if (worldY > ny + nh * 0.68) {
-              pos = 'after';
-            }
-            // 中部区域或向右延展 -> 作为子节点挂载
-            else {
-              pos = 'inside';
-            }
-          }
-
-          closest = {
-            targetId: tId,
-            pos,
-            targetLayout: lNode,
-          };
-        }
-      }
-    }
+    const closest = findMindmapDropTarget(
+      nodes,
+      worldX,
+      worldY,
+      session.sourceNode.id,
+      session.descendantIds,
+      layoutRef.current,
+    );
 
     const previous = dropTargetRef.current;
     dropTargetRef.current = closest;
-    if (previous?.targetId !== closest?.targetId || previous?.pos !== closest?.pos || previous?.targetLayout !== closest?.targetLayout) {
+    if (
+      previous?.targetId !== closest?.targetId ||
+      previous?.pos !== closest?.pos ||
+      previous?.targetLayout !== closest?.targetLayout ||
+      previous?.dropSide !== closest?.dropSide
+    ) {
       setDropTarget(closest);
     }
   };
@@ -2017,7 +2178,7 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
     flushNodeDrag();
 
     try {
-      const el = e.currentTarget as HTMLElement;
+      const el = containerRef.current ?? (e.currentTarget as HTMLElement);
       if (el && el.hasPointerCapture && el.hasPointerCapture(session.pointerId)) {
         el.releasePointerCapture(session.pointerId);
       }
@@ -2034,17 +2195,20 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
 
     // 若处于真实拖拽态且存在有效落点，执行整树转移
     if (wasDragging && currentDropTarget) {
-      updateTree((cloned) => {
-        const nextRoot = moveMindNodes(
-          cloned,
-          sourceIds,
-          currentDropTarget.targetId,
-          currentDropTarget.pos,
-        );
-        // 整体替换根节点字段，避免新增字段（格式、宽度等）在搬移后丢失
-        for (const key of Object.keys(cloned)) delete (cloned as unknown as Record<string, unknown>)[key];
-        Object.assign(cloned, nextRoot);
-      });
+      const nextRoot = moveMindNodesForLayout(
+        rootRef.current,
+        sourceIds,
+        currentDropTarget.targetId,
+        currentDropTarget.pos,
+        {
+          layout: layoutRef.current,
+          balancedSides: balancedSidesRef.current,
+          dropSide: currentDropTarget.dropSide,
+        },
+      );
+      if (nextRoot !== rootRef.current && !isSameTreePlacement(rootRef.current, nextRoot)) {
+        onChangeRef.current(nextRoot);
+      }
       // 多选拖动后保持多选，单个拖动后选中被拖节点
       if (sourceIds.length <= 1) setSelectedNodeId(sourceId);
     }
@@ -2809,7 +2973,7 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
                 <div
                   style={{
                     position: 'absolute',
-                    ...sideButtonStyle(n.childSide, -8),
+                    ...sideButtonStyle(isRoot && dropTarget?.dropSide ? dropTarget.dropSide : n.childSide, -8),
                     width: 16,
                     height: 16,
                     borderRadius: '50%',
@@ -3322,7 +3486,7 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
               {hasChildren && (
                 <Tooltip
                   content={foldDoublesAsResize ? `${foldLabel}，拖动调整宽度` : foldLabel}
-                  side="right"
+                  side={n.childSide}
                   sideOffset={4}
                   disabled={isResizing}
                 >
@@ -3369,9 +3533,9 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
                 </Tooltip>
               )}
 
-              {/* 悬停添加子节点按钮：与浮动工具栏展示相同的 Tab 提示（只读态与编辑文字时隐藏） */}
+              {/* 悬停添加子节点按钮：缩进树状等行间距较小的下向分支把按钮并排放在折叠徽标旁，避免压住下一行节点 */}
               {!readOnly && !isEditing && (
-                <Tooltip content="添加子分支" shortcut="Tab" side="right" sideOffset={4}>
+                <Tooltip content="添加子分支" shortcut="Tab" side={n.childSide} sideOffset={4}>
                   <button
                     type="button"
                     className="nb-node-add-btn"
@@ -3383,7 +3547,13 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
                     aria-label="添加子分支"
                     style={{
                       position: 'absolute',
-                      ...sideButtonStyle(n.childSide, hasChildren ? -28 : -14),
+                      ...(n.childSide === 'bottom' && n.siblingFlow === 'down'
+                        ? {
+                            bottom: -9,
+                            left: hasChildren ? 'calc(50% + 18px)' : '50%',
+                            transform: 'translateX(-50%)',
+                          }
+                        : sideButtonStyle(n.childSide, hasChildren ? -28 : -14)),
                       width: 16,
                       height: 16,
                       borderRadius: '50%',
