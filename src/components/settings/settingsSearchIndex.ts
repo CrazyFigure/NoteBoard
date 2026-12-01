@@ -129,6 +129,13 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
 
   // 文件与保存
   { id: 'autoSave', tab: 'file', section: '自动保存设置', label: '自动保存与保存间隔', keywords: ['保存', '间隔', '自动'] },
+  {
+    id: 'autoReloadOnExternalChange',
+    tab: 'file',
+    section: '外部文件变更',
+    label: '文件被外部修改时自动重新加载',
+    keywords: ['外部修改', '自动加载', '自动重载', '重新加载', '磁盘变更', '文件变动', '自动刷新'],
+  },
   { id: 'showHiddenFiles', tab: 'file', section: '文件树与打开', label: '显示隐藏文件 / 文件夹', keywords: ['点文件', '系统文件', '隐藏'] },
   { id: 'explorerOpenMode', tab: 'file', section: '文件树与打开', label: '打开文件的方式', keywords: ['单击', '双击', '资源管理器', '文件树'] },
   { id: 'largeFile', tab: 'file', section: '文件树与打开', label: '大文件打开确认阈值 (MB)', keywords: ['大文件', '性能提示'] },

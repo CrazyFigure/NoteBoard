@@ -129,6 +129,7 @@ export const DEFAULT_SETTINGS: Settings = {
     autoSaveBitable: false,
     autoSaveDelayMs: AUTO_SAVE_DELAY_DEFAULT_MS,
     forceManualSave: false,
+    autoReloadOnExternalChange: false,
     showHiddenFiles: false,
     restoreSession: true,
     restoreReadingPosition: true,

@@ -1,6 +1,7 @@
 // 已打开文档的应用级监听：覆盖独立打开、子目录文件、侧栏关闭和移动端。
 import { useEffect } from 'react';
 import { useDocumentStore } from '../../stores/documentStore';
+import { useSettingsStore } from '../../stores/settingsStore';
 import { useWindowStore } from '../../stores/windowStore';
 import { dirnameOf, pathKey } from '../explorer/pathUtils';
 import { scheduleDocumentRecheck, watchDirectory } from '../explorer/directoryWatcher';
@@ -52,6 +53,15 @@ export function useExternalFileChanges(): void {
     };
     const unsubscribeTabs = useWindowStore.subscribe(reconcile);
     const unsubscribeDocuments = useDocumentStore.subscribe(reconcile);
+    // 设置开启「自动重新加载」时立即复查已加载文档，清掉未保存冲突提示并应用新文件
+    let prevAutoReload = Boolean(useSettingsStore.getState().settings.file?.autoReloadOnExternalChange);
+    const unsubscribeSettings = useSettingsStore.subscribe((state) => {
+      const nextAutoReload = Boolean(state.settings.file?.autoReloadOnExternalChange);
+      if (!prevAutoReload && nextAutoReload) {
+        checkVisibleDocuments();
+      }
+      prevAutoReload = nextAutoReload;
+    });
     reconcile();
     window.addEventListener('focus', checkVisibleDocuments);
     document.addEventListener('visibilitychange', checkVisibleDocuments);
@@ -62,6 +72,7 @@ export function useExternalFileChanges(): void {
     return () => {
       unsubscribeTabs();
       unsubscribeDocuments();
+      unsubscribeSettings();
       window.removeEventListener('focus', checkVisibleDocuments);
       document.removeEventListener('visibilitychange', checkVisibleDocuments);
       window.clearInterval(timer);

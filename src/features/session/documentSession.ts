@@ -458,6 +458,15 @@ export function scheduleAutoSave(docKey: string, delay = getAutoSaveDelayMs()): 
   );
 }
 
+/** 取消文档待执行的防抖自动保存定时器（外部重载对齐基线后调用，避免旧定时器误触发） */
+export function cancelAutoSave(docKey: string): void {
+  const pending = autoSaveTimers.get(docKey);
+  if (pending) {
+    clearTimeout(pending);
+    autoSaveTimers.delete(docKey);
+  }
+}
+
 // ── 手动保存的共享写盘路径 ──
 
 /**

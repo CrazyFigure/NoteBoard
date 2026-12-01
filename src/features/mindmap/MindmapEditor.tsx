@@ -179,21 +179,31 @@ export function MindmapEditor({ docKey }: MindmapEditorProps) {
     initializeDocumentHistory(docKey, initialContent, 'mindmap');
 
     const unregister = registerDocumentHistoryAdapter(docKey, {
-      applyEntry: (entry) => {
+      applyEntry: (entry, navigation) => {
         const parsed = parseMindmapDocument(entry.content);
+        rootNodeRef.current = parsed;
+        displayedRootRef.current = parsed;
         setRootNode(parsed);
         // 撤销/重做属于显式导航，应准确还原历史中的展开状态。
         setAutoCollapse(false);
+        autoCollapseRef.current = false;
         // 布局与配色随内容一起回滚，避免外观状态与文档不一致
         const meta = parseMindmapDocumentMeta(entry.content);
+        layoutRef.current = meta.layout;
+        themeIdRef.current = meta.theme;
+        edgeStyleRef.current = meta.edgeStyle;
+        balancedSidesRef.current = Boolean(meta.balanced);
         setLayout(meta.layout);
         setThemeId(meta.theme);
         setEdgeStyle(meta.edgeStyle);
         setBalancedSides(Boolean(meta.balanced));
         setContent(docKey, entry.content);
-        setDirty(docKey, true);
-        setTabDirty(docKey, true);
-        scheduleAutoSave(docKey);
+        // 外部磁盘重载由调用方对齐基线并清脏，不触发标脏或自动保存
+        if (!navigation.externalReload) {
+          setDirty(docKey, true);
+          setTabDirty(docKey, true);
+          scheduleAutoSave(docKey);
+        }
       },
     });
 

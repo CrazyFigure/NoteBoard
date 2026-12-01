@@ -8,6 +8,7 @@
 //   失败 = 保持冲突状态（不解除保护），可重试。
 
 import * as ipc from '../../core/ipc/commands';
+import type { DocumentPayload } from '../../core/ipc/types';
 import { useDocumentStore } from '../../stores/documentStore';
 import { useWindowStore } from '../../stores/windowStore';
 import { getEditorCapabilities } from '../../core/editor/editorRegistry';
@@ -19,8 +20,97 @@ import {
 } from '../history/documentHistory';
 import { showToast } from '../../stores/toastStore';
 import { flushPendingSourceSnapshot, flushPendingVisualSnapshot } from '../editor-md/visualSnapshot';
-import { drainDocumentWrites, getSessionGeneration } from '../session/documentSession';
+import { cancelAutoSave, drainDocumentWrites, getSessionGeneration } from '../session/documentSession';
 import { resolveEditorKind } from '../editor-host/editorLoaders';
+
+/**
+ * 将已读取的磁盘载荷同步应用到当前文档会话（编辑器内核、镜像、基线、历史与标签状态）。
+ * 供手动「重新加载」与开启设置后的「外部修改自动重新加载」共用同一条提交链。
+ */
+export function applyReloadedDocumentPayload(
+  docKey: string,
+  payload: DocumentPayload,
+  options?: { silent?: boolean },
+): boolean {
+  const silent = options?.silent ?? false;
+  const store = useDocumentStore.getState();
+  const doc = store.getDocument(docKey);
+  if (!doc) return false;
+  // 先物化 J2 暂存（未物化输入不落历史孤儿）
+  flushPendingSourceSnapshot(docKey);
+  flushPendingVisualSnapshot(docKey);
+  // 应用磁盘内容：store 镜像 + 基线 + 历史；可编辑格式必须返回字符串正文。
+  const diskContent = payload.content;
+  // 图片、Office 等只读查看器本来就没有文本正文，改后缀时仍应能切换过去。
+  const contentless = payload.kind === 'image' || payload.kind === 'preview' || payload.kind === 'unsupported';
+  if (diskContent == null && !contentless) {
+    if (!silent) showToast('读取到的文件内容为空引用，冲突状态保留', 'error');
+    return false;
+  }
+  // 若部分测试替身省略元信息字段，保留当前文档属性兜底
+  const resolvedPayload: DocumentPayload = {
+    key: docKey,
+    displayName: payload.displayName ?? doc.displayName,
+    dirPath: payload.dirPath ?? doc.dirPath,
+    kind: payload.kind ?? doc.kind,
+    language: payload.language ?? doc.language,
+    content: payload.content,
+    encoding: payload.encoding ?? doc.encoding,
+    eol: payload.eol ?? doc.eol,
+    size: payload.size ?? doc.size,
+    mtime: payload.mtime ?? doc.mtime,
+    readonly: payload.readonly ?? doc.readonly,
+  };
+  // 先把正文应用到已挂载内核，成功后再提交基线；仅改 store 会留下旧 CodeMirror /
+  // TipTap / 画板内容，并在下一次输入或卸载时把旧内容写回。
+  const capabilities = getEditorCapabilities(docKey);
+  const typeChanged = doc.kind !== resolvedPayload.kind || doc.language !== resolvedPayload.language;
+  const editorChanged = resolveEditorKind(doc) !== resolveEditorKind(resolvedPayload);
+  if (editorChanged) {
+    // 新格式不能交给旧编辑器解析；新宿主从镜像初始化，旧格式历史不跨解析器复用。
+    clearDocumentHistory(docKey);
+    if (diskContent != null) initializeDocumentHistory(docKey, diskContent, 'code');
+  } else if (capabilities && diskContent != null) {
+    const applied = capabilities.replaceContent
+      ? capabilities.replaceContent(diskContent)
+      // 冲突弹窗关闭前不能与其焦点约束竞争；同步拉取或自动重载也不应抢焦点。
+      : applyDocumentContentAsChange(docKey, diskContent, { externalReload: true });
+    if (!applied) {
+      if (!silent) showToast('编辑器尚未就绪，当前内容和冲突保护已保留，请稍后重试', 'warning');
+      return false;
+    }
+  } else if (diskContent != null) {
+    // 后台已回收的文档下次挂载直接读取新镜像，不保留旧正文的时间线。
+    initializeDocumentHistory(docKey, diskContent, 'code');
+  }
+  // 同步外部版本的编码、行尾和权限，避免后续保存仍使用旧文件属性。
+  store.upsertFromPayload(resolvedPayload);
+  if (diskContent != null) {
+    store.updateBaseline(docKey, diskContent, resolvedPayload.mtime, resolvedPayload.size);
+    getBaseline(docKey).updateBaseline(diskContent);
+  }
+  // 宿主按标签类型选择编辑器；新格式使用默认视图，普通正文重载保留当前模式。
+  useWindowStore.setState((state) => ({
+    tabs: state.tabs.map((tab) => (tab.key === docKey
+      ? {
+          ...tab,
+          kind: resolvedPayload.kind,
+          language: resolvedPayload.language,
+          viewMode: typeChanged ? null : tab.viewMode,
+          isDetached: false,
+        }
+      : tab)),
+  }));
+  store.setDirty(docKey, false);
+  useWindowStore.getState().setTabDirty(docKey, false);
+  // 若替换内容期间内核监听触发了防抖自动保存，对齐基线后一并取消
+  cancelAutoSave(docKey);
+  // 解除冲突（文档与标签双侧）
+  store.setExternalStatus(docKey, 'clean');
+  useWindowStore.getState().setTabExternalStatus(docKey, 'clean');
+  if (!silent) showToast('已从磁盘重新加载', 'success');
+  return true;
+}
 
 /**
  * 🔴 R3-10：重新加载——确认并应用磁盘内容到当前会话。
@@ -40,59 +130,7 @@ export async function reloadFromDisk(docKey: string, options?: { silent?: boolea
     if (getSessionGeneration(docKey) !== generation) return false;
     const payload = await ipc.readDocument(docKey);
     if (getSessionGeneration(docKey) !== generation) return false;
-    const store = useDocumentStore.getState();
-    const doc = store.getDocument(docKey);
-    if (!doc) return false;
-    // 先物化 J2 暂存（未物化输入不落历史孤儿）
-    flushPendingSourceSnapshot(docKey);
-    flushPendingVisualSnapshot(docKey);
-    // 应用磁盘内容：store 镜像 + 基线 + 历史；可编辑格式必须返回字符串正文。
-    const diskContent = payload.content;
-    // 图片、Office 等只读查看器本来就没有文本正文，改后缀时仍应能切换过去。
-    const contentless = payload.kind === 'image' || payload.kind === 'preview' || payload.kind === 'unsupported';
-    if (diskContent == null && !contentless) {
-      if (!silent) showToast('读取到的文件内容为空引用，冲突状态保留', 'error');
-      return false;
-    }
-    // 先把正文应用到已挂载内核，成功后再提交基线；仅改 store 会留下旧 CodeMirror /
-    // TipTap / 画板内容，并在下一次输入或卸载时把旧内容写回。
-    const capabilities = getEditorCapabilities(docKey);
-    const typeChanged = doc.kind !== payload.kind || doc.language !== payload.language;
-    const editorChanged = resolveEditorKind(doc) !== resolveEditorKind(payload);
-    if (editorChanged) {
-      // 新格式不能交给旧编辑器解析；新宿主从镜像初始化，旧格式历史不跨解析器复用。
-      clearDocumentHistory(docKey);
-      if (diskContent != null) initializeDocumentHistory(docKey, diskContent, 'code');
-    } else if (capabilities && diskContent != null) {
-      const applied = capabilities.replaceContent
-        ? capabilities.replaceContent(diskContent)
-        // 冲突弹窗关闭前不能与其焦点约束竞争；同步拉取的后台重载也不应抢焦点。
-        : applyDocumentContentAsChange(docKey, diskContent, { externalReload: true });
-      if (!applied) {
-        if (!silent) showToast('编辑器尚未就绪，当前内容和冲突保护已保留，请稍后重试', 'warning');
-        return false;
-      }
-    } else if (diskContent != null) {
-      // 后台已回收的文档下次挂载直接读取新镜像，不保留旧正文的时间线。
-      initializeDocumentHistory(docKey, diskContent, 'code');
-    }
-    // 同步外部版本的编码、行尾和权限，避免后续保存仍使用旧文件属性。
-    store.upsertFromPayload({ ...payload, key: docKey });
-    if (diskContent != null) {
-      store.updateBaseline(docKey, diskContent, payload.mtime, payload.size);
-      getBaseline(docKey).updateBaseline(diskContent);
-    }
-    // 宿主按标签类型选择编辑器；新格式使用默认视图，普通正文重载保留当前模式。
-    useWindowStore.setState((state) => ({ tabs: state.tabs.map((tab) => tab.key === docKey
-      ? { ...tab, kind: payload.kind, language: payload.language, viewMode: typeChanged ? null : tab.viewMode }
-      : tab) }));
-    store.setDirty(docKey, false);
-    useWindowStore.getState().setTabDirty(docKey, false);
-    // 解除冲突（文档与标签双侧）
-    store.setExternalStatus(docKey, 'clean');
-    useWindowStore.getState().setTabExternalStatus(docKey, 'clean');
-    if (!silent) showToast('已从磁盘重新加载', 'success');
-    return true;
+    return applyReloadedDocumentPayload(docKey, payload, { silent });
   } catch (e) {
     console.error('重新加载失败:', e);
     if (!silent) showToast('重新加载失败（文件可能已被删除或无法访问），冲突状态保留', 'error');

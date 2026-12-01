@@ -13,10 +13,13 @@ import { useExplorerStore } from './explorerStore';
 import { pathKey } from './pathUtils';
 // 🔴 N09：外部正文核对链——watcher 事件给受影响的已打开文档安排有界核对，
 //    确认外部修改后更新冲突状态（阻止旧 autosave 覆盖外部修改）
-import { useDocumentStore } from '../../stores/documentStore';
+import { useDocumentStore, type Document } from '../../stores/documentStore';
+import { useSettingsStore } from '../../stores/settingsStore';
 import { useWindowStore } from '../../stores/windowStore';
 // 🔴 R3-10：异步核对结果按会话代际条件提交（旧读取不误标同路径新会话）
 import { drainDocumentWrites, getSessionGeneration } from '../session/documentSession';
+import { applyReloadedDocumentPayload } from '../external/externalChangeActions';
+import { hasPendingSnapshot } from '../editor-md/visualSnapshot';
 import { isRecreateOnSaveAllowed } from '../external/missingFileGuard';
 import { normalizeEol } from '../editor-md/serialize';
 
@@ -112,10 +115,21 @@ export function scheduleDocumentRecheck(rawPath: string): void {
   }, 600);
 }
 
+/** 判断外部修改时是否满足自动重载条件：设置已开启，且本地没有任何未保存编辑 */
+function canAutoReloadModifiedDocument(docKey: string, doc: Document): boolean {
+  if (!useSettingsStore.getState().settings.file?.autoReloadOnExternalChange) return false;
+  if (doc.isDirty || hasPendingSnapshot(docKey)) return false;
+  const tab = useWindowStore.getState().getTab(docKey);
+  if (tab?.isDirty || tab?.isDetached) return false;
+  if (doc.content === null || doc.baselineContent === null) return false;
+  return normalizeEol(doc.content) === normalizeEol(doc.baselineContent);
+}
+
 /**
  * 核对单个已打开文档是否被外部修改。
  * 与基线（最近一次实际写盘内容）逐字比较——等长替换同样检出；
  * 确认外部修改后置 externalStatus='modified'（自动保存被阻止、冲突横幅提示用户）；
+ * 若开启「文件被外部修改时自动重新加载」且本地无未保存更改，则直接静默应用新内容；
  * 文件消失置 'deleted'；与基线一致恢复 'clean'。
  * 🔴 R3-10：异步结果按会话代际/基线身份条件提交——读取期间会话换代或自身保存
  * 完成时，不误标新会话/不与自身保存竞争（捕获读取时刻的代际与基线内容）。
@@ -147,6 +161,10 @@ export async function recheckDocument(docKey: string): Promise<void> {
     }
     // 编辑器快照统一 LF，Windows 实际写盘可为 CRLF；按与脏态相同的规则比较，仍检出真实文字变化。
     const nextStatus: 'modified' | 'clean' = normalizeEol(payload.content) !== normalizeEol(baselineAtStart) ? 'modified' : 'clean';
+    // 开启自动重载且当前文档无未保存修改时，直接同步新内容；失败（如编辑器尚未就绪）时回落冲突状态保留保护
+    if (nextStatus === 'modified' && canAutoReloadModifiedDocument(docKey, docNow)) {
+      if (applyReloadedDocumentPayload(docKey, payload, { silent: true })) return;
+    }
     if (docNow.externalStatus !== nextStatus) {
       useDocumentStore.getState().setExternalStatus(docKey, nextStatus);
       useWindowStore.getState().setTabExternalStatus(docKey, nextStatus);

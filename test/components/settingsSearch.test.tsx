@@ -281,4 +281,41 @@ describe('设置搜索与布局整理', () => {
     await act(async () => toggle.click());
     expect(setLayout).toHaveBeenCalledWith({ autoCloseExplorer: true });
   });
+
+  it('搜索并切换文件与保存页「文件被外部修改时自动重新加载」开关：缺字段视为关闭，开启后提交 file 配置', async () => {
+    typeQuery('自动重新加载');
+    const result = Array.from(host.querySelectorAll<HTMLButtonElement>('.nb-settings-search-result'))
+      .find((button) => button.textContent?.includes('文件被外部修改时自动重新加载'));
+    expect(result).toBeDefined();
+    expect(result!.textContent).toContain('文件与保存 › 外部文件变更');
+    act(() => result!.click());
+    await nextFrame();
+    expect(activeNavLabel()).toBe('文件与保存');
+
+    const row = host.querySelector('[data-setting-id="autoReloadOnExternalChange"]')!;
+    expect(row).not.toBeNull();
+    expect(row.classList.contains('nb-setting-flash')).toBe(true);
+
+    // 模拟缺少该字段的旧设置文件，确认缺省视为关闭（即保持原有弹窗确认行为）
+    const setFile = vi.spyOn(useSettingsStore.getState(), 'setFile').mockResolvedValue(undefined);
+    const legacy = structuredClone(DEFAULT_SETTINGS);
+    delete (legacy.file as { autoReloadOnExternalChange?: boolean }).autoReloadOnExternalChange;
+    await act(async () => useSettingsStore.setState({ settings: legacy }));
+
+    const toggle = host.querySelector<HTMLInputElement>('[data-setting-id="autoReloadOnExternalChange"] input[role="switch"]')!;
+    expect(toggle.checked).toBe(false);
+    expect(host.querySelector('[data-setting-id="autoReloadOnExternalChange"]')?.classList.contains('is-off')).toBe(true);
+
+    await act(async () => toggle.click());
+    expect(setFile).toHaveBeenCalledWith({ autoReloadOnExternalChange: true });
+
+    // 开启态在设置页应直接呈现为选中且不带 is-off 柔化类名
+    await act(async () => {
+      const updated = structuredClone(useSettingsStore.getState().settings);
+      updated.file.autoReloadOnExternalChange = true;
+      useSettingsStore.setState({ settings: updated });
+    });
+    expect(toggle.checked).toBe(true);
+    expect(host.querySelector('[data-setting-id="autoReloadOnExternalChange"]')?.classList.contains('is-off')).toBe(false);
+  });
 });

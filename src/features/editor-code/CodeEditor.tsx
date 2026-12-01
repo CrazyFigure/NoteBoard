@@ -194,11 +194,13 @@ export function CodeEditor({ docKey }: CodeEditorProps) {
     // 内容变更监听 → 更新 store（防抖 500ms）及自动保存（按设置间隔，仅在 auto 策略时）
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     let autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
+    // 外部重载同步替换文档时不触发输入快照、脏态和自动保存
+    let isExternalReloading = false;
     // 基线仅在真实保存/外部重载后重建，输入时用 Text.eq 保持即时精确脏态，避免每键转全文字符串。
     let baselineContent = currentDoc.baselineContent ?? '';
     let baselineText: Text | null = currentDoc.content === baselineContent ? null : Text.of(normalizeEol(baselineContent).split('\n'));
     const updateListener = EditorView.updateListener.of((update) => {
-      if (!update.docChanged) return;
+      if (!update.docChanged || isExternalReloading) return;
 
       // 🔴 内容版本递增：真实修改（含撤销/重做引起的变化）都推进 revision，
       //    供注册表 flush 快照与后续迁移校验使用
@@ -424,23 +426,37 @@ export function CodeEditor({ docKey }: CodeEditorProps) {
     const unregisterHistoryAdapter = registerDocumentHistoryAdapter(docKey, {
       applyEntry: (entry, navigation) => {
         const documentLength = view.state.doc.length;
+        const normalizedContent = normalizeEol(entry.content);
+        const normalizedLength = normalizedContent.length;
         const preferredSelection = navigation.selectionMode === 'code'
           ? navigation.selection
           : undefined;
         // 跨模式历史没有可直接复用的选区坐标时，定位到前后快照首个差异字符
-        const fallbackPosition = Math.min(navigation.changeOffset, entry.content.length);
-        const anchor = Math.max(0, Math.min(preferredSelection?.anchor ?? fallbackPosition, entry.content.length));
-        const head = Math.max(0, Math.min(preferredSelection?.head ?? anchor, entry.content.length));
-        view.dispatch({
-          changes: view.state.doc.toString() === entry.content
-            ? undefined
-            : { from: 0, to: documentLength, insert: entry.content },
-          selection: { anchor, head },
-          annotations: Transaction.addToHistory.of(false),
-          scrollIntoView: true,
-        });
-        // 历史导航后把输入焦点交还编辑器；不移动操作系统鼠标指针
-        view.focus();
+        const fallbackPosition = Math.min(navigation.changeOffset, normalizedLength);
+        const anchor = Math.max(0, Math.min(preferredSelection?.anchor ?? fallbackPosition, normalizedLength));
+        const head = Math.max(0, Math.min(preferredSelection?.head ?? anchor, normalizedLength));
+        const wasExternalReload = isExternalReloading;
+        if (navigation.externalReload) {
+          isExternalReloading = true;
+          if (debounceTimer) clearTimeout(debounceTimer);
+          if (autoSaveTimer) clearTimeout(autoSaveTimer);
+          debounceTimer = null;
+          autoSaveTimer = null;
+        }
+        try {
+          view.dispatch({
+            changes: view.state.doc.toString() === normalizedContent
+              ? undefined
+              : { from: 0, to: documentLength, insert: entry.content },
+            selection: { anchor, head },
+            annotations: Transaction.addToHistory.of(false),
+            scrollIntoView: !navigation.externalReload,
+          });
+        } finally {
+          isExternalReloading = wasExternalReload;
+        }
+        // 外部重载（如自动重新加载或弹窗确认前）不抢夺当前焦点；普通历史导航交还焦点
+        if (!navigation.externalReload) view.focus();
       },
     });
 

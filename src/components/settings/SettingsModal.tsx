@@ -1390,7 +1390,25 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                   />
                 </div>
 
-                {/* ── 4.2 文件树与打开：隐藏文件、打开方式与大文件提示 ── */}
+                {/* ── 4.2 外部文件变更 ── */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 16, padding: '18px 20px', background: 'var(--editor-surface)', borderRadius: 'var(--radius-md)', border: '1px solid var(--editor-border)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 13 }}>
+                    <RefreshCw size={15} color="var(--accent-strong)" />
+                    <span>外部文件变更</span>
+                  </div>
+
+                  {/* 外部修改自动重载：默认关闭保持弹窗确认；开启后无未保存更改时自动加载新文件 */}
+                  <SettingsToggleRow
+                    settingId="autoReloadOnExternalChange"
+                    title="文件被外部修改时自动重新加载"
+                    description="开启后无未保存更改时自动加载最新内容；有未保存更改时仍弹窗确认"
+                    ariaLabel="文件被外部修改时自动重新加载"
+                    checked={settings.file.autoReloadOnExternalChange ?? false}
+                    onChange={(checked) => setFile({ autoReloadOnExternalChange: checked })}
+                  />
+                </div>
+
+                {/* ── 4.3 文件树与打开：隐藏文件、打开方式与大文件提示 ── */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 16, padding: '18px 20px', background: 'var(--editor-surface)', borderRadius: 'var(--radius-md)', border: '1px solid var(--editor-border)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 13 }}>
                     <Folder size={15} color="var(--accent-strong)" />

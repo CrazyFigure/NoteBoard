@@ -476,12 +476,15 @@ export function TipTapEditor({ docKey, onEditorReady }: TipTapEditorProps) {
             const preferredSelection = navigation.selectionMode === 'source'
               ? navigation.selection
               : undefined;
+            const normalizedContent = normalizeEol(entry.content);
+            // CodeMirror 内部以 LF 计偏移，需按归一化长度裁剪选区，避免 CRLF 文档越界报错
+            const normalizedLength = normalizedContent.length;
             // 可视化历史切到源码呈现时，用 Markdown 文本首差异位置作为可靠落点
-            const fallbackPosition = Math.min(navigation.changeOffset, entry.content.length);
-            const anchor = Math.max(0, Math.min(preferredSelection?.anchor ?? fallbackPosition, entry.content.length));
-            const head = Math.max(0, Math.min(preferredSelection?.head ?? anchor, entry.content.length));
+            const fallbackPosition = Math.min(navigation.changeOffset, normalizedLength);
+            const anchor = Math.max(0, Math.min(preferredSelection?.anchor ?? fallbackPosition, normalizedLength));
+            const head = Math.max(0, Math.min(preferredSelection?.head ?? anchor, normalizedLength));
             view.dispatch({
-              changes: view.state.doc.toString() === entry.content
+              changes: view.state.doc.toString() === normalizedContent
                 ? undefined
                 : { from: 0, to: view.state.doc.length, insert: entry.content },
               selection: { anchor, head },

@@ -409,6 +409,8 @@ export interface FileSettings {
   // 自动保存间隔（毫秒）：停止编辑多久后写盘；旧配置缺失时视为 1000
   autoSaveDelayMs?: number;
   forceManualSave: boolean;
+  // 文件在外部被修改时自动重新加载（默认关闭，保持弹窗确认）
+  autoReloadOnExternalChange?: boolean;
   showHiddenFiles: boolean;
   restoreSession: boolean;
   // 重新打开 Markdown / 文本文件时恢复阅读位置；旧配置缺失时默认开启。

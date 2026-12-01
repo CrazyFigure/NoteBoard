@@ -189,6 +189,8 @@ function BoardEditorInner({ docKey }: BoardEditorProps) {
   const lastHistoryChangeAtRef = useRef(0);
   // 程序化应用历史后，等待 Excalidraw 的异步 onChange 到达并禁止反向记录成新分支
   const historyApplyTargetSignatureRef = useRef<string | null>(null);
+  // 外部磁盘重载触发的场景同步，到达时不标脏也不触发自动保存
+  const externalReloadSigRef = useRef<string | null>(null);
 
   /** 非指针连续输入（例如文字键入）的历史分组间隔 */
   const BOARD_HISTORY_GROUP_DELAY_MS = 300;
@@ -366,6 +368,9 @@ function BoardEditorInner({ docKey }: BoardEditorProps) {
       const content = serializeScene(newScene);
       const isHistoryNavigation = historyApplyTargetSignatureRef.current === currentSig;
       historyApplyTargetSignatureRef.current = null;
+      const isExternalReload = isHistoryNavigation && externalReloadSigRef.current === currentSig;
+      // 无论是否命中本次外部重载，消费目标签名后即清空标记，防止残留影响后续操作
+      externalReloadSigRef.current = null;
 
       if (isHistoryNavigation) {
         // Excalidraw 的历史应用回调可能晚于统一历史锁，按目标签名识别并只同步当前节点
@@ -382,6 +387,14 @@ function BoardEditorInner({ docKey }: BoardEditorProps) {
         refreshHistoryAvailability(key);
         pointerGestureChangedRef.current = pointerGestureActiveRef.current;
         lastHistoryChangeAtRef.current = now;
+      }
+
+      // 外部磁盘重载不标脏、不触发自动保存，仅刷新画布统计状态
+      if (isExternalReload) {
+        setElementCount(elements.length);
+        const zoom = typeof appState.zoom === 'number' ? appState.zoom : (appState.zoom as { value?: number })?.value ?? 1;
+        setZoomLevel(zoom);
+        return;
       }
 
       // 标记脏态（同步 windowStore 和 documentStore）
@@ -441,13 +454,20 @@ function BoardEditorInner({ docKey }: BoardEditorProps) {
   useEffect(() => {
     if (!initialData) return;
     return registerDocumentHistoryAdapter(docKey, {
-      applyEntry: (entry) => {
+      applyEntry: (entry, navigation) => {
         const api = apiRef.current;
         if (!api) {
           throw new Error('画板尚未完成初始化，无法应用撤销/重做');
         }
         const restored = parseScene(entry.content);
-        historyApplyTargetSignatureRef.current = getBoardHistorySignature(restored);
+        const targetSig = getBoardHistorySignature(restored);
+        const signatureChanged = targetSig !== lastCommittedSignatureRef.current;
+        historyApplyTargetSignatureRef.current = signatureChanged ? targetSig : null;
+        externalReloadSigRef.current = navigation.externalReload && signatureChanged ? targetSig : null;
+        if (navigation.externalReload) {
+          if (storeTimerRef.current) clearTimeout(storeTimerRef.current);
+          if (diskTimerRef.current) clearTimeout(diskTimerRef.current);
+        }
         sceneRef.current = restored;
         api.addFiles?.(Object.values(restored.files ?? {}));
         api.updateScene({

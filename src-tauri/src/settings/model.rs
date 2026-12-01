@@ -316,6 +316,9 @@ pub struct FileSettings {
     pub auto_save_delay_ms: u32,
     #[serde(default)]
     pub force_manual_save: bool,
+    // 文件在外部被修改时自动重新加载（默认 false，保持弹窗确认）
+    #[serde(default)]
+    pub auto_reload_on_external_change: bool,
     #[serde(default)]
     pub show_hidden_files: bool,
     #[serde(default = "default_true")]
@@ -357,6 +360,7 @@ impl Default for FileSettings {
             auto_save_bitable: false,
             auto_save_delay_ms: default_auto_save_delay_ms(),
             force_manual_save: false,
+            auto_reload_on_external_change: false,
             show_hidden_files: false,
             restore_session: true,
             restore_reading_position: true,
@@ -655,6 +659,22 @@ mod tests {
         assert_eq!(settings.file.image_storage_mode, "sibling");
         // 旧版设置缺失统一目录位置时跟随同步文件夹
         assert_eq!(settings.file.image_global_root, "");
+        // 旧版设置缺失外部变更自动重载开关时默认关闭（保持弹窗确认）
+        assert!(!settings.file.auto_reload_on_external_change);
+    }
+
+    /// 外部变更自动重载开关显式开启后，保存和重新加载不被默认值覆盖。
+    #[test]
+    fn auto_reload_on_external_change_defaults_off_and_round_trips() {
+        let legacy: Settings = serde_json::from_str(r#"{"file":{"showHiddenFiles":true}}"#).unwrap();
+        assert!(!legacy.file.auto_reload_on_external_change);
+
+        let enabled: Settings =
+            serde_json::from_str(r#"{"file":{"autoReloadOnExternalChange":true}}"#).unwrap();
+        assert!(enabled.file.auto_reload_on_external_change);
+        let restored: Settings =
+            serde_json::from_str(&serde_json::to_string(&enabled).unwrap()).unwrap();
+        assert!(restored.file.auto_reload_on_external_change);
     }
 
     /// 阅读位置开关显式关闭后，保存和重新加载不能被默认开启覆盖。
