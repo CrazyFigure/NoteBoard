@@ -87,6 +87,9 @@ describe('Markdown 块级快捷输入与多端适配', () => {
     ['含连字符语言 objective-c', '```objective-c', 'objective-c', null, '```objective-c\ncode\n```'],
     ['波浪线围栏 ~~~py', '~~~py', 'py', '~~~', '~~~py\ncode\n~~~'],
     ['四反引号围栏 ````md', '````md', 'md', '````', '````md\ncode\n````'],
+    ['中文中点围栏无语言', '···', null, null, '```\ncode\n```'],
+    ['中文中点围栏带语言', '···Json', 'json', null, '```json\ncode\n```'],
+    ['四中点围栏带符号语言', '····c++', 'c++', '````', '````c++\ncode\n````'],
   ])('代码块回车识别：%s', (_name, input, expectedLang, expectedFence, expectedMarkdown) => {
     inputText(input);
     pressEnter();
@@ -108,12 +111,20 @@ describe('Markdown 块级快捷输入与多端适配', () => {
     expect(serializeMarkdown(editor)).toBe('```json\n{}\n```');
   });
 
-  it('手打 ```json + 空格同样立即识别为代码块', () => {
-    inputText('```json ');
+  it.each(['```json', '···json'])('手打 %s + 空格同样立即识别为代码块', (fence) => {
+    inputText(`${fence} `);
     expect(editor.state.selection.$from.parent.type.name).toBe('codeBlock');
     expect(editor.state.selection.$from.parent.attrs.language).toBe('json');
     inputText('{}');
     expect(serializeMarkdown(editor)).toBe('```json\n{}\n```');
+  });
+
+  // 正文中间的中点和不足三个中点的行首文本仍按普通段落编辑。
+  it.each(['正文···json', '··json'])('保留普通文本 %s 中的中点', (literal) => {
+    inputText(literal);
+    pressEnter();
+    expect(editor.state.doc.firstChild?.type.name).toBe('paragraph');
+    expect(editor.state.doc.firstChild?.textContent.trimEnd()).toBe(literal);
   });
 
   it('```mermaid / ```infographic / ```mindmap 回车直接生成对应可视化图表块', () => {
@@ -257,15 +268,17 @@ describe('Markdown 块级快捷输入与多端适配', () => {
     expect(listItem.child(1).attrs.language).toBe('js');
   });
 
-  it('适配移动端软键盘（beforeinput 换行 / handleTextInput 换行 / macOS 智能破折号）与输入法 compositionend', () => {
-    // 1. Android / iOS 软键盘 beforeinput(insertParagraph)
-    inputText('```Json');
+  // 移动端软键盘可绕过物理键盘事件，直接派发换行。
+  it.each(['```Json', '···Json'])('软键盘回车识别 %s', (fence) => {
+    inputText(fence);
     const mobileEvent = dispatchMobileBeforeInput('insertParagraph');
     expect(mobileEvent.defaultPrevented).toBe(true);
     expect(editor.state.selection.$from.parent.type.name).toBe('codeBlock');
     expect(editor.state.selection.$from.parent.attrs.language).toBe('json');
+  });
 
-    // 2. 软键盘直接向 handleTextInput 注入 '\n'
+  it('适配移动端软键盘文本换行与 macOS / iOS 智能破折号', () => {
+    // 1. 软键盘直接向 handleTextInput 注入 '\n'
     parseMarkdown(editor, '');
     editor.commands.setTextSelection(1);
     inputText('$$');
@@ -275,19 +288,19 @@ describe('Markdown 块级快捷输入与多端适配', () => {
     expect(handled).toBe(true);
     expect(editor.state.doc.firstChild?.type.name).toBe('mathBlock');
 
-    // 3. macOS / iOS 智能破折号 —- 触发分隔线
+    // 2. macOS / iOS 智能破折号 —- 触发分隔线
     parseMarkdown(editor, '');
     editor.commands.setTextSelection(1);
     editor.view.dispatch(editor.state.tr.insertText('—'));
     inputText('-');
     expect(editor.state.doc.firstChild?.type.name).toBe('horizontalRule');
+  });
 
-    // 4. 输入法 compositionend 一次性提交完整触发文本（如 ```py + 空格）
+  // 输入法一次上屏整段围栏和空格时，从编辑器中读取已提交的文本。
+  it.each(['```py', '···py'])('输入法一次性提交 %s 和空格时识别为代码块', (fence) => {
     vi.useFakeTimers();
     try {
-      parseMarkdown(editor, '');
-      editor.commands.setTextSelection(1);
-      editor.view.dispatch(editor.state.tr.insertText('```py '));
+      editor.view.dispatch(editor.state.tr.insertText(`${fence} `));
       editor.view.dom.dispatchEvent(new Event('compositionend', { bubbles: true }));
       vi.runAllTimers();
       expect(editor.state.selection.$from.parent.type.name).toBe('codeBlock');

@@ -22,10 +22,10 @@ import { createDefaultMindmapCode } from './mindmapBlockDefault';
 
 // ── 块级语法正则 ──
 
-// 围栏代码块（回车触发）：允许 0-3 前导空格、3 个及以上反引号或波浪线、可选空格与多字符语言标识、尾随空白
-const FENCE_ENTER_REGEX = /^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`~]*)[ \t]*$/;
+// 围栏代码块（回车触发）：允许 0-3 前导空格、3 个及以上反引号、波浪线或中文输入法中点，以及可选空格与语言标识
+const FENCE_ENTER_REGEX = /^ {0,3}(`{3,}|~{3,}|·{3,})[ \t]*([^\s`~]*)[ \t]*$/;
 // 围栏代码块（空格触发）：紧接围栏与可选语言标识后键入空格
-const FENCE_SPACE_REGEX = /^ {0,3}(`{3,}|~{3,})([a-zA-Z0-9_+#.-]*)$/;
+const FENCE_SPACE_REGEX = /^ {0,3}(`{3,}|~{3,}|·{3,})([a-zA-Z0-9_+#.-]*)$/;
 // 块级数学公式（回车触发）
 const MATH_BLOCK_ENTER_REGEX = /^ {0,3}\$\$[ \t]*$/;
 // 分隔线（回车触发，兼容 macOS / iOS 自动替换产生的全角破折号 —-）
@@ -386,7 +386,9 @@ function applyFenceBlock(
 
   // 语言标识统一小写，规避移动端软键盘自动首字母大写（如 Json -> json）
   const language = langLower || null;
-  const sourceFence = fence === '```' ? null : fence;
+  // 中文输入法的中点围栏转成等长反引号，以标准 Markdown 保存。
+  const standardFence = fence.startsWith('·') ? '`'.repeat(fence.length) : fence;
+  const sourceFence = standardFence === '```' ? null : standardFence;
   return applyTextblockConversion(editor, ctx, deleteEndPos, codeBlockType, {
     language,
     sourceFence,
@@ -395,7 +397,7 @@ function applyFenceBlock(
 
 /**
  * 尝试在回车时触发块级快捷识别：
- * - ``` / ```lang / ~~~ / ~~~lang（含 4+ 围栏、大小写与特殊字符语言名）→ 代码块或图表预览块
+ * - ``` / ~~~ / ···（支持 4+ 围栏和可选语言名）→ 代码块或图表预览块
  * - $$ → 块级数学公式（自动进入编辑态）
  * - --- / *** / ___ → 分隔线
  */
