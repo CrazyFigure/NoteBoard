@@ -6,10 +6,15 @@ import { useCallback, useRef, useState, type PointerEvent as ReactPointerEvent, 
 interface PanZoomOptions {
   minZoom?: number;
   maxZoom?: number;
+  /** 用户主动缩放或拖动平移时通知调用方退出自动适配模式 */
+  onUserTransform?: () => void;
 }
 
+/** 滚轮缩放乘法步长（与 DiagramFullscreenModal 保持对称手感） */
+const WHEEL_ZOOM_FACTOR = 1.1;
+
 export function usePreviewPanZoom(options: PanZoomOptions = {}) {
-  const { minZoom = 0.2, maxZoom = 4 } = options;
+  const { minZoom = 0.15, maxZoom = 8, onUserTransform } = options;
 
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -19,6 +24,8 @@ export function usePreviewPanZoom(options: PanZoomOptions = {}) {
   zoomRef.current = zoom;
   const panRef = useRef(pan);
   panRef.current = pan;
+  const onUserTransformRef = useRef(onUserTransform);
+  onUserTransformRef.current = onUserTransform;
 
   // 当前按下的指针（支持单指平移与双指捏合缩放）
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
@@ -64,6 +71,7 @@ export function usePreviewPanZoom(options: PanZoomOptions = {}) {
         const [p1, p2] = Array.from(pointersRef.current.values());
         const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
         if (dist > 0) {
+          onUserTransformRef.current?.();
           const nextZoom = clampZoom(pinchStartRef.current.zoom * (dist / pinchStartRef.current.dist));
           setZoom(nextZoom);
         }
@@ -71,9 +79,14 @@ export function usePreviewPanZoom(options: PanZoomOptions = {}) {
       }
 
       if (pointersRef.current.size === 1 && isDragging) {
+        const nextX = e.clientX - dragStartRef.current.x;
+        const nextY = e.clientY - dragStartRef.current.y;
+        if (nextX !== panRef.current.x || nextY !== panRef.current.y) {
+          onUserTransformRef.current?.();
+        }
         setPan({
-          x: e.clientX - dragStartRef.current.x,
-          y: e.clientY - dragStartRef.current.y,
+          x: nextX,
+          y: nextY,
         });
       }
     },
@@ -104,8 +117,9 @@ export function usePreviewPanZoom(options: PanZoomOptions = {}) {
     (e: ReactWheelEvent<HTMLDivElement>) => {
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault();
-        const delta = e.deltaY < 0 ? 0.1 : -0.1;
-        setZoom((z) => clampZoom(z + delta));
+        onUserTransformRef.current?.();
+        const factor = e.deltaY < 0 ? WHEEL_ZOOM_FACTOR : 1 / WHEEL_ZOOM_FACTOR;
+        setZoom((z) => clampZoom(z * factor));
       }
     },
     [clampZoom],

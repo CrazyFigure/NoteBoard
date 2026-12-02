@@ -21,6 +21,7 @@ import {
 } from './blockReorder';
 import { Tooltip } from '../../components/Tooltip';
 import { BlockFormatMenu, hasBlockFormatMenu } from './blockFormatMenu';
+import { BLOCK_RESIZE_HANDLE_ATTR } from './BlockHeightResizeHandle';
 
 /** 超过此位移才进入拖动，避免单击把手时误触排序。 */
 const DRAG_START_DISTANCE = 4;
@@ -271,8 +272,11 @@ export function BlockDragHandle({
     const editorDom = editor.view.dom;
     const handleMouseDown = (event: MouseEvent) => {
       if (event.button !== 0) return;
-      // 内嵌导图内部拖拽/选字不触发外层正文拖选抑制状态
-      if (event.target instanceof Element && event.target.closest('[data-md-mindmap-interactive], .nb-md-mindmap-container')) {
+      // 内嵌导图、块内输入控件及高度调整手柄上的拖拽/选字不触发外层正文拖选抑制状态
+      if (
+        event.target instanceof Element &&
+        event.target.closest(`[data-md-mindmap-interactive], .nb-md-mindmap-container, input, textarea, select, [${BLOCK_RESIZE_HANDLE_ATTR}]`)
+      ) {
         return;
       }
       setIsTextSelecting(true);

@@ -10,6 +10,7 @@ import { ReactNodeViewRenderer } from '@tiptap/react';
 import { RawHtmlBlockComponent } from './rawHtmlBlockView';
 import { createRawHtmlInlineView } from './rawHtmlInlineView';
 import { FrontMatterBlockCore, FootnoteDefinitionBlockCore, FootnoteReferenceCore, RawHtmlInlineCore, RawHtmlBlockMergeCore, RawHtmlBlockCore } from './markdownPreserveCore';
+import { stopAtomBlockControlEvent } from './BlockHeightResizeHandle';
 
 /** Front matter 原子节点：raw 保存含分隔符的完整原文 */
 export const FrontMatterBlock = FrontMatterBlockCore;
@@ -39,6 +40,6 @@ export const RawHtmlBlockMerge = RawHtmlBlockMergeCore;
 export const RawHtmlBlock = RawHtmlBlockCore.extend({
   // 可视化显示：渲染预览 / 源码样式 + 就地编辑；renderHTML 仍用于剪贴板与 getHTML
   addNodeView() {
-    return ReactNodeViewRenderer(RawHtmlBlockComponent);
+    return ReactNodeViewRenderer(RawHtmlBlockComponent, { stopEvent: stopAtomBlockControlEvent });
   }
 });

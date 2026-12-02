@@ -11,7 +11,7 @@
 // 6. Skeleton 占位
 // 7. 主题切换时重渲染
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { ReactNodeViewRenderer, NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
 import { observe } from './viewportActivation';
 import { scheduleTask, cancelTask } from './viewportWorkScheduler';
@@ -23,6 +23,8 @@ import { DiagramFullscreenModal } from './DiagramFullscreenModal';
 import { buildExportFileName, type ChartImageSource } from '../export/chartExport';
 import { MermaidBlockCore } from './mermaidCore';
 import { consumeBlockEditFocus } from './blockEditFocus';
+import { prepareDisplaySvg } from '../diagram-preview/svgDisplay';
+import { BlockHeightResizeHandle, stopAtomBlockControlEvent } from './BlockHeightResizeHandle';
 
 /** 🔴 S14：任务身份 = editor 实例（文档）+ 节点位置——不同节点互不覆盖 */
 const editorTaskIds = new WeakMap<object, number>();
@@ -143,9 +145,11 @@ function MermaidComponent({ node, updateAttributes, selected, editor, getPos }: 
   const [editValue, setEditValue] = useState('');
   const [inViewport, setInViewport] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [customHeight, setCustomHeight] = useState<number | null>(null);
   // 关闭回调保持稳定引用，避免弹窗内 Esc 监听反复重绑
   const closeFullscreen = useCallback(() => setFullscreen(false), []);
   const containerRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const renderTokenRef = useRef<number>(0);
 
@@ -228,13 +232,22 @@ function MermaidComponent({ node, updateAttributes, selected, editor, getPos }: 
     return () => { observer.disconnect(); cancelTask(identity); };
   }, [active, inViewport, code, doRender, editor, getPos]);
 
+  // 归一化 SVG 根标签尺寸，避免 Mermaid 默认 width="100%" 在 flex 容器内缩成 300x150 小图
+  const displaySvg = useMemo(() => (svg ? prepareDisplaySvg(svg) : null), [svg]);
+  const isResized = customHeight !== null;
+  const innerTargetHeight = isResized ? Math.max(48, customHeight - 32) : null;
+  const svgAspect =
+    displaySvg?.width && displaySvg?.height ? displaySvg.width / displaySvg.height : null;
+  const resizedSvgWidth =
+    innerTargetHeight && svgAspect ? Math.round(innerTargetHeight * svgAspect) : undefined;
+
   // 导出来源：渲染出 SVG 后复制/导出才可用
   const exportSource: ChartImageSource | null = svg ? { kind: 'svg', svg } : null;
   const exportFileName = buildExportFileName('', 'mermaid');
 
   if (editing) {
     return (
-      <NodeViewWrapper as="div" style={{ display: 'block', margin: '12px 0' }}>
+      <NodeViewWrapper as="div" style={{ display: 'block', margin: '12px 0' }} contentEditable={false}>
         <div
           style={{
             border: '1px solid var(--editor-accent, #3b82f6)',
@@ -298,6 +311,7 @@ function MermaidComponent({ node, updateAttributes, selected, editor, getPos }: 
           <textarea
             ref={textareaRef}
             data-nb-markdown-block-source=""
+            spellCheck={false}
             value={editValue}
             onChange={(e) => setEditValue(e.target.value)}
             placeholder="输入 Mermaid 语法，例如:&#10;graph TD&#10;    A[开始] --> B[结束]"
@@ -324,6 +338,7 @@ function MermaidComponent({ node, updateAttributes, selected, editor, getPos }: 
               resize: 'vertical',
               outline: 'none',
               lineHeight: 1.5,
+              userSelect: 'text',
             }}
           />
         </div>
@@ -411,6 +426,7 @@ function MermaidComponent({ node, updateAttributes, selected, editor, getPos }: 
 
         {/* 内容展示区 */}
         <div
+          ref={bodyRef}
           onDoubleClick={() => {
             setEditValue(code);
             setEditing(true);
@@ -418,11 +434,12 @@ function MermaidComponent({ node, updateAttributes, selected, editor, getPos }: 
           style={{
             padding: '16px',
             display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
+            alignItems: isResized ? undefined : 'center',
+            justifyContent: isResized ? undefined : 'center',
             overflow: 'auto',
             cursor: 'pointer',
             minHeight: 80,
+            height: isResized ? customHeight : undefined,
           }}
         >
           {!inViewport && code && (
@@ -459,16 +476,21 @@ function MermaidComponent({ node, updateAttributes, selected, editor, getPos }: 
             </div>
           )}
 
-          {svg && (
+          {displaySvg && (
             <div
-              style={{
-                display: 'flex',
-                justifyContent: 'center',
-                alignItems: 'center',
-                maxWidth: '100%',
-                overflowX: 'auto',
-              }}
-              dangerouslySetInnerHTML={{ __html: svg }}
+              className={isResized ? 'nb-diagram-inline-svg is-resized' : 'nb-diagram-inline-svg'}
+              style={
+                isResized
+                  ? {
+                      width: resizedSvgWidth ?? '100%',
+                      height: innerTargetHeight!,
+                    }
+                  : {
+                      width: displaySvg.width ? Math.round(displaySvg.width) : '100%',
+                      maxWidth: '100%',
+                    }
+              }
+              dangerouslySetInnerHTML={{ __html: displaySvg.svg }}
             />
           )}
 
@@ -478,10 +500,19 @@ function MermaidComponent({ node, updateAttributes, selected, editor, getPos }: 
             </span>
           )}
         </div>
+
+        <BlockHeightResizeHandle
+          targetRef={bodyRef}
+          height={customHeight}
+          onHeightChange={setCustomHeight}
+          minHeight={120}
+          maxHeight={1600}
+          label="调整 Mermaid 图表高度"
+        />
       </div>
 
       {/* 全屏模态弹窗：支持拖动平移、Ctrl+滚轮缩放 */}
-      {fullscreen && svg && (
+      {fullscreen && displaySvg && (
         <DiagramFullscreenModal
           title="Mermaid 图表预览"
           exportSource={exportSource}
@@ -490,12 +521,15 @@ function MermaidComponent({ node, updateAttributes, selected, editor, getPos }: 
         >
           <div
             style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
               background: 'var(--editor-surface, #ffffff)',
               padding: 24,
               borderRadius: 8,
               boxShadow: '0 20px 40px rgba(0,0,0,0.2)',
             }}
-            dangerouslySetInnerHTML={{ __html: svg }}
+            dangerouslySetInnerHTML={{ __html: displaySvg.svg }}
           />
         </DiagramFullscreenModal>
       )}
@@ -508,7 +542,7 @@ function MermaidComponent({ node, updateAttributes, selected, editor, getPos }: 
 /** Mermaid 块节点 */
 export const MermaidBlock = MermaidBlockCore.extend({
   addNodeView() {
-    return ReactNodeViewRenderer(MermaidComponent);
+    return ReactNodeViewRenderer(MermaidComponent, { stopEvent: stopAtomBlockControlEvent });
   },
   addCommands() {
     return {

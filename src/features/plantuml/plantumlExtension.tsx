@@ -2,7 +2,7 @@
 // 自研 plantumlBlock 节点 + 视口门控 + LRU 缓存 + 全屏放大模态框与图片导出
 // 详见 docs/09-开发路线图.md
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { ReactNodeViewRenderer, NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
 import { Maximize2, Edit2, AlertCircle } from 'lucide-react';
 import { renderPlantUmlToSvg } from './plantumlEncoder';
@@ -14,6 +14,8 @@ import { DiagramFullscreenModal } from '../editor-md/DiagramFullscreenModal';
 import { buildExportFileName, type ChartImageSource } from '../export/chartExport';
 import { Tooltip } from '../../components/Tooltip';
 import { PlantUmlBlockCore } from './plantumlCore';
+import { prepareDisplaySvg } from '../diagram-preview/svgDisplay';
+import { BlockHeightResizeHandle, stopAtomBlockControlEvent } from '../editor-md/BlockHeightResizeHandle';
 
 /** 🔴 S14：任务身份 = editor 实例（文档）+ 节点位置——不同节点互不覆盖 */
 const editorTaskIds = new WeakMap<object, number>();
@@ -38,11 +40,21 @@ function PlantUmlComponent({ node, updateAttributes, selected, editor, getPos }:
   const [editValue, setEditValue] = useState('');
   const [inViewport, setInViewport] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [customHeight, setCustomHeight] = useState<number | null>(null);
   // 关闭回调保持稳定引用，避免弹窗内 Esc 监听反复重绑
   const closeFullscreen = useCallback(() => setFullscreen(false), []);
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const renderTokenRef = useRef<number>(0);
+
+  // 进入编辑时聚焦源码框，避免按键落在外层节点选区上把整个图表替换掉
+  useEffect(() => {
+    if (!editing) return;
+    const frame = requestAnimationFrame(() => textareaRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [editing]);
 
   const code = node.attrs.code || '';
 
@@ -107,13 +119,22 @@ function PlantUmlComponent({ node, updateAttributes, selected, editor, getPos }:
     return () => cancelTask(identity);
   }, [active, inViewport, code, doRender, editor, getPos]);
 
+  // 归一化 SVG 根标签像素尺寸，保证 PlantUML 图表在 flex 容器和全屏视图中按真实比例展现
+  const displaySvg = useMemo(() => (svg ? prepareDisplaySvg(svg) : null), [svg]);
+  const isResized = customHeight !== null;
+  const innerTargetHeight = isResized ? Math.max(48, customHeight - 32) : null;
+  const svgAspect =
+    displaySvg?.width && displaySvg?.height ? displaySvg.width / displaySvg.height : null;
+  const resizedSvgWidth =
+    innerTargetHeight && svgAspect ? Math.round(innerTargetHeight * svgAspect) : undefined;
+
   // 导出来源：渲染出 SVG 后复制/导出才可用
   const exportSource: ChartImageSource | null = svg ? { kind: 'svg', svg } : null;
   const exportFileName = buildExportFileName('', 'plantuml');
 
   if (editing) {
     return (
-      <NodeViewWrapper as="div" style={{ display: 'block', margin: '12px 0' }}>
+      <NodeViewWrapper as="div" style={{ display: 'block', margin: '12px 0' }} contentEditable={false}>
         <div
           style={{
             border: '1px solid var(--editor-accent, #3b82f6)',
@@ -175,6 +196,9 @@ function PlantUmlComponent({ node, updateAttributes, selected, editor, getPos }:
             </div>
           </div>
           <textarea
+            ref={textareaRef}
+            data-nb-markdown-block-source=""
+            spellCheck={false}
             value={editValue}
             onChange={(e) => setEditValue(e.target.value)}
             placeholder="输入 PlantUML 语法，例如:&#10;@startuml&#10;Alice -> Bob: Hello&#10;@enduml"
@@ -201,6 +225,7 @@ function PlantUmlComponent({ node, updateAttributes, selected, editor, getPos }:
               resize: 'vertical',
               outline: 'none',
               lineHeight: 1.5,
+              userSelect: 'text',
             }}
           />
         </div>
@@ -288,6 +313,7 @@ function PlantUmlComponent({ node, updateAttributes, selected, editor, getPos }:
 
         {/* 内容展示区 */}
         <div
+          ref={bodyRef}
           onDoubleClick={() => {
             setEditValue(code);
             setEditing(true);
@@ -295,11 +321,12 @@ function PlantUmlComponent({ node, updateAttributes, selected, editor, getPos }:
           style={{
             padding: '16px',
             display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
+            alignItems: isResized ? undefined : 'center',
+            justifyContent: isResized ? undefined : 'center',
             overflow: 'auto',
             cursor: 'pointer',
             minHeight: 80,
+            height: isResized ? customHeight : undefined,
           }}
         >
           {!inViewport && code && (
@@ -336,16 +363,21 @@ function PlantUmlComponent({ node, updateAttributes, selected, editor, getPos }:
             </div>
           )}
 
-          {svg && (
+          {displaySvg && (
             <div
-              style={{
-                display: 'flex',
-                justifyContent: 'center',
-                alignItems: 'center',
-                maxWidth: '100%',
-                overflowX: 'auto',
-              }}
-              dangerouslySetInnerHTML={{ __html: svg }}
+              className={isResized ? 'nb-diagram-inline-svg is-resized' : 'nb-diagram-inline-svg'}
+              style={
+                isResized
+                  ? {
+                      width: resizedSvgWidth ?? '100%',
+                      height: innerTargetHeight!,
+                    }
+                  : {
+                      width: displaySvg.width ? Math.round(displaySvg.width) : '100%',
+                      maxWidth: '100%',
+                    }
+              }
+              dangerouslySetInnerHTML={{ __html: displaySvg.svg }}
             />
           )}
 
@@ -355,10 +387,19 @@ function PlantUmlComponent({ node, updateAttributes, selected, editor, getPos }:
             </span>
           )}
         </div>
+
+        <BlockHeightResizeHandle
+          targetRef={bodyRef}
+          height={customHeight}
+          onHeightChange={setCustomHeight}
+          minHeight={120}
+          maxHeight={1600}
+          label="调整 PlantUML 图表高度"
+        />
       </div>
 
       {/* 全屏模态弹窗：支持拖动平移、Ctrl+滚轮缩放 */}
-      {fullscreen && svg && (
+      {fullscreen && displaySvg && (
         <DiagramFullscreenModal
           title="PlantUML 图表预览"
           exportSource={exportSource}
@@ -367,12 +408,15 @@ function PlantUmlComponent({ node, updateAttributes, selected, editor, getPos }:
         >
           <div
             style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
               background: 'var(--editor-surface, #ffffff)',
               padding: 24,
               borderRadius: 8,
               boxShadow: '0 20px 40px rgba(0,0,0,0.2)',
             }}
-            dangerouslySetInnerHTML={{ __html: svg }}
+            dangerouslySetInnerHTML={{ __html: displaySvg.svg }}
           />
         </DiagramFullscreenModal>
       )}
@@ -383,7 +427,7 @@ function PlantUmlComponent({ node, updateAttributes, selected, editor, getPos }:
 /** PlantUML 块级节点 */
 export const PlantUmlBlock = PlantUmlBlockCore.extend({
   addNodeView() {
-    return ReactNodeViewRenderer(PlantUmlComponent);
+    return ReactNodeViewRenderer(PlantUmlComponent, { stopEvent: stopAtomBlockControlEvent });
   },
   addCommands() {
     return {

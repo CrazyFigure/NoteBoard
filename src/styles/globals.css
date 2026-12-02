@@ -37,6 +37,13 @@ body {
   user-select: none;
 }
 
+/* 恢复原生文本输入控件的文本选中能力，避免被 body 的 user-select: none 抑制 */
+textarea,
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="file"]) {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 /* 焦点环 */
 :focus-visible {
   outline: 2px solid var(--editor-border-focus);
@@ -3582,6 +3589,123 @@ input[type="checkbox"]:not(.nb-raw-checkbox):focus-visible {
    整块底板会把编辑区整体染成主题色，干扰阅读，编辑期间隐藏 */
 .ProseMirror .nb-sel-block:has(textarea)::after {
   display: none;
+}
+/* 块级节点内嵌原生输入框（Mermaid / PlantUML / 信息图 / 公式 / HTML / 折叠块标题等）：
+   节点处于 NodeSelection（.ProseMirror-hideselection）或整块选中（.nb-sel-block）时，
+   prosemirror.css 与上方透明规则会把 *::selection 与 caret-color 置为透明；这里显式恢复输入控件选区与光标可见性 */
+.ProseMirror textarea,
+.ProseMirror input,
+.ProseMirror.ProseMirror-hideselection textarea,
+.ProseMirror.ProseMirror-hideselection input {
+  user-select: text;
+  -webkit-user-select: text;
+  caret-color: var(--cm-cursor, var(--editor-text, currentColor));
+}
+.ProseMirror textarea::selection,
+.ProseMirror input::selection,
+.ProseMirror.ProseMirror-hideselection textarea::selection,
+.ProseMirror.ProseMirror-hideselection input::selection,
+.ProseMirror:not(.ProseMirror-hideselection) .nb-sel-block textarea::selection,
+.ProseMirror:not(.ProseMirror-hideselection) .nb-sel-block input::selection,
+.ProseMirror.ProseMirror-hideselection .nb-sel-block textarea::selection,
+.ProseMirror.ProseMirror-hideselection .nb-sel-block input::selection {
+  background-color: var(--cm-selection-bg);
+  color: inherit;
+}
+.ProseMirror textarea::-moz-selection,
+.ProseMirror input::-moz-selection,
+.ProseMirror.ProseMirror-hideselection textarea::-moz-selection,
+.ProseMirror.ProseMirror-hideselection input::-moz-selection,
+.ProseMirror:not(.ProseMirror-hideselection) .nb-sel-block textarea::-moz-selection,
+.ProseMirror:not(.ProseMirror-hideselection) .nb-sel-block input::-moz-selection,
+.ProseMirror.ProseMirror-hideselection .nb-sel-block textarea::-moz-selection,
+.ProseMirror.ProseMirror-hideselection .nb-sel-block input::-moz-selection {
+  background-color: var(--cm-selection-bg);
+  color: inherit;
+}
+
+/* Markdown 块级节点底部高度拖拽调整手柄（Mermaid / PlantUML / Infographic / 代码块 / HTML 块共用，视觉与内嵌导图一致） */
+.nb-block-resize-handle {
+  position: relative;
+  height: 10px;
+  cursor: ns-resize;
+  user-select: none;
+  flex-shrink: 0;
+  background: var(--editor-bg, #f8fafc);
+  border-top: 1px solid var(--editor-border, #e2e8f0);
+  border-bottom-left-radius: calc(var(--radius-md, 8px) - 1px);
+  border-bottom-right-radius: calc(var(--radius-md, 8px) - 1px);
+  transition: background-color var(--transition-fast, 120ms ease), opacity var(--transition-fast, 120ms ease);
+}
+.nb-block-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 36px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--editor-border, #cbd5e1);
+  transform: translate(-50%, -50%);
+  transition: width var(--transition-fast, 120ms ease), background-color var(--transition-fast, 120ms ease);
+}
+.nb-block-resize-handle:hover,
+.nb-block-resize-handle[data-dragging='true'] {
+  background: var(--toolbar-hover, rgba(59, 130, 246, 0.06));
+}
+.nb-block-resize-handle:hover::after,
+.nb-block-resize-handle[data-dragging='true']::after {
+  width: 52px;
+  background: var(--editor-accent, #3b82f6);
+}
+.nb-block-resize-handle:active {
+  background: var(--toolbar-active, rgba(59, 130, 246, 0.14));
+}
+
+/* HTML 块叠加在底部的调高手柄：平常隐藏，仅在悬停、选中、拖动或已调高时渐显 */
+.nb-block-resize-handle.is-overlay {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -4px;
+  z-index: 5;
+  opacity: 0;
+  background: transparent;
+  border-top: none;
+}
+.ProseMirror .nb-raw-html:hover > .nb-block-resize-handle.is-overlay,
+.ProseMirror .nb-raw-html.is-selected > .nb-block-resize-handle.is-overlay,
+.nb-block-resize-handle.is-overlay[data-dragging='true'],
+.nb-block-resize-handle.is-overlay[data-resized='true'] {
+  opacity: 1;
+}
+.nb-block-resize-handle.is-overlay:hover,
+.nb-block-resize-handle.is-overlay[data-dragging='true'] {
+  background: transparent;
+}
+
+/* Markdown 内嵌 SVG 图表展示容器（默认按真实比例自适应宽度，手动调高时按目标高度等比铺满并支持滚动） */
+.nb-diagram-inline-svg {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  max-width: 100%;
+}
+.nb-diagram-inline-svg svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.nb-diagram-inline-svg.is-resized {
+  max-width: none;
+  flex-shrink: 0;
+  margin: auto;
+}
+.nb-diagram-inline-svg.is-resized svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
 }
 /* 表格外层是横向滚动容器，向外扩出的底板会撑出滚动条：外层已左右外扩 6px（见 .tableWrapper），
    底板左右贴合外层即与其他块等宽；上下扣除表格自身 16px 外边距，与其他组件一样距外框 3px */

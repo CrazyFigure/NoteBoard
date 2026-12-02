@@ -4,7 +4,7 @@
 // 信息图只对外产出图片（SVG / PNG），不再提供源码复制与源码导出
 // 详见 docs/09-开发路线图.md
 
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
 import { EditorView, keymap, lineNumbers, highlightActiveLineGutter } from '@codemirror/view';
 import { EditorState, Compartment } from '@codemirror/state';
 import type { ViewUpdate } from '@codemirror/view';
@@ -42,6 +42,7 @@ import { tripleClickLineSelection } from '../editor-code/tripleClickLine';
 import { createColumnEditExtension } from '../editor-code/columnEdit';
 import { ReadingModeOverlay } from '../reading/ReadingModeOverlay';
 import { requestReadingMode, useIsReading } from '../reading/readingMode';
+import { computeViewportFitScale } from '../diagram-preview/svgDisplay';
 
 interface InfographicSplitEditorProps {
   docKey: string;
@@ -51,6 +52,11 @@ type LayoutMode = 'split' | 'code' | 'preview';
 
 /** 预览画布基准宽度：信息图为流式布局，固定基准宽再整体缩放，避免随分栏宽度抖动重排 */
 const CANVAS_BASE_WIDTH = 760;
+
+const SPLIT_MIN_ZOOM = 0.15;
+const SPLIT_MAX_ZOOM = 8;
+const SPLIT_BUTTON_ZOOM_FACTOR = 1.2;
+const INFOGRAPHIC_MAX_FIT_ZOOM = 1.6;
 
 export function InfographicSplitEditor({ docKey }: InfographicSplitEditorProps) {
   const doc = useDocumentStore((s) => s.documents.get(docKey));
@@ -76,15 +82,49 @@ export function InfographicSplitEditor({ docKey }: InfographicSplitEditorProps) 
   } = useSplitPaneLayout(splitContainerRef, layoutMode, setLayoutMode, isReading);
 
   const [source, setSource] = useState<string>(doc?.content ?? '');
+  // 用户未手动调整视图前自动适配预览画布大小；切换分屏或内容变化时同步重算
+  const autoFitRef = useRef(true);
+  const previewViewportRef = useRef<HTMLDivElement>(null);
+  const previewContentRef = useRef<HTMLDivElement>(null);
+  const markUserTransform = useCallback(() => {
+    autoFitRef.current = false;
+  }, []);
   const {
     zoom,
     setZoom,
     pan,
     setPan,
     isDragging,
-    resetView,
     canvasProps,
-  } = usePreviewPanZoom();
+  } = usePreviewPanZoom({
+    minZoom: SPLIT_MIN_ZOOM,
+    maxZoom: SPLIT_MAX_ZOOM,
+    onUserTransform: markUserTransform,
+  });
+
+  /** 将信息图画布居中并按视口宽高自动适配缩放 */
+  const fitPreview = useCallback(() => {
+    const vp = previewViewportRef.current;
+    const content = previewContentRef.current;
+    if (!vp || !content) return;
+    const nextZoom = computeViewportFitScale({
+      contentWidth: content.offsetWidth,
+      contentHeight: content.offsetHeight,
+      viewportWidth: vp.clientWidth,
+      viewportHeight: vp.clientHeight,
+      paddingX: 28,
+      paddingY: 28,
+      minScale: SPLIT_MIN_ZOOM,
+      maxFitScale: INFOGRAPHIC_MAX_FIT_ZOOM,
+    });
+    setZoom(nextZoom);
+    setPan({ x: 0, y: 0 });
+  }, [setPan, setZoom]);
+
+  const handleResetView = useCallback(() => {
+    autoFitRef.current = true;
+    fitPreview();
+  }, [fitPreview]);
 
   const [showTemplateMenu, setShowTemplateMenu] = useState(false);
   const templateMenuRef = useRef<HTMLDivElement>(null);
@@ -106,9 +146,13 @@ export function InfographicSplitEditor({ docKey }: InfographicSplitEditorProps) 
       pan: { x: number; y: number };
     } | null;
     if (restored?.kind === 'split-diagram') {
+      autoFitRef.current = false;
       setLayoutMode(restored.layoutMode);
       setZoom(restored.zoom);
       setPan(restored.pan);
+    } else {
+      // 切换到无恢复状态的其他信息图文件时，重新开启视口自适应缩放
+      autoFitRef.current = true;
     }
     const instanceId = `ig-${docKey}`;
     const dispose = registerEditorCapabilities(
@@ -228,6 +272,21 @@ export function InfographicSplitEditor({ docKey }: InfographicSplitEditorProps) 
       editorViewRef.current.requestMeasure();
     }
   }, [paneMode, splitRatio, stacked]);
+
+  // 信息图内容挂载或视口尺寸变化时同步自动适配缩放比例
+  useLayoutEffect(() => {
+    if (paneMode === 'code' || !data) return;
+    if (autoFitRef.current) fitPreview();
+    const vp = previewViewportRef.current;
+    const content = previewContentRef.current;
+    if (typeof ResizeObserver === 'undefined' || (!vp && !content)) return;
+    const observer = new ResizeObserver(() => {
+      if (autoFitRef.current) fitPreview();
+    });
+    if (vp) observer.observe(vp);
+    if (content) observer.observe(content);
+    return () => observer.disconnect();
+  }, [paneMode, data, fitPreview]);
 
   // 点击外部关闭模板下拉
   useEffect(() => {
@@ -481,9 +540,15 @@ export function InfographicSplitEditor({ docKey }: InfographicSplitEditorProps) 
             <SplitZoomControl
               zoom={zoom}
               compact={compactToolbar}
-              onZoomOut={() => setZoom((z) => Math.max(0.2, z - 0.15))}
-              onZoomIn={() => setZoom((z) => Math.min(4, z + 0.15))}
-              onReset={resetView}
+              onZoomOut={() => {
+                autoFitRef.current = false;
+                setZoom((z) => Math.max(SPLIT_MIN_ZOOM, z / SPLIT_BUTTON_ZOOM_FACTOR));
+              }}
+              onZoomIn={() => {
+                autoFitRef.current = false;
+                setZoom((z) => Math.min(SPLIT_MAX_ZOOM, z * SPLIT_BUTTON_ZOOM_FACTOR));
+              }}
+              onReset={handleResetView}
               buttonClassName="nb-ig-icon-btn"
             />
           )}
@@ -570,6 +635,8 @@ export function InfographicSplitEditor({ docKey }: InfographicSplitEditorProps) 
 
         {/* 右侧实时渲染预览区 */}
         <div
+          ref={previewViewportRef}
+          onDoubleClick={handleResetView}
           style={{
             display: paneMode === 'code' ? 'none' : 'flex',
             width: paneMode === 'split' && !stacked ? `calc(${(1 - splitRatio) * 100}% - 4px)` : '100%',
@@ -577,7 +644,8 @@ export function InfographicSplitEditor({ docKey }: InfographicSplitEditorProps) 
             overflow: 'hidden',
             position: 'relative',
             background: 'var(--editor-bg, #ffffff)',
-            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
             cursor: isDragging ? 'grabbing' : 'grab',
             touchAction: 'none',
             flexShrink: 0,
@@ -608,30 +676,26 @@ export function InfographicSplitEditor({ docKey }: InfographicSplitEditorProps) 
             </div>
           )}
 
-          <div
-            style={{
-              flex: 1,
-              minHeight: 0,
-              width: '100%',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-              transformOrigin: 'center center',
-              transition: isDragging ? 'none' : 'transform 0.08s ease-out',
-              userSelect: 'none',
-            }}
-          >
-            {data ? (
-              <div ref={setPreviewEl} style={{ width: CANVAS_BASE_WIDTH, maxWidth: '100%', margin: 'auto', padding: compactToolbar ? 12 : 16 }}>
+          {data ? (
+            <div
+              ref={previewContentRef}
+              style={{
+                flexShrink: 0,
+                transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                transformOrigin: 'center center',
+                transition: isDragging ? 'none' : 'transform 0.08s ease-out',
+                userSelect: 'none',
+              }}
+            >
+              <div ref={setPreviewEl} style={{ width: CANVAS_BASE_WIDTH, padding: compactToolbar ? 12 : 16 }}>
                 <InfographicRenderer data={data} />
               </div>
-            ) : (
-              <div style={{ margin: 'auto', color: 'var(--editor-text-muted, #94a3b8)', fontSize: 13, textAlign: 'center' }}>
-                {error ? '信息图源码有误，请修正后查看' : '在左侧编写信息图源码即可实时预览'}
-              </div>
-            )}
-          </div>
+            </div>
+          ) : (
+            <div style={{ margin: 'auto', color: 'var(--editor-text-muted, #94a3b8)', fontSize: 13, textAlign: 'center', userSelect: 'none' }}>
+              {error ? '信息图源码有误，请修正后查看' : '在左侧编写信息图源码即可实时预览'}
+            </div>
+          )}
         </div>
       </div>
     </div>

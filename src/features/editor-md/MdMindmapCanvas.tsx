@@ -56,7 +56,7 @@ import { IS_MOBILE_UI } from '../../core/platform';
 
 const DEFAULT_INLINE_HEIGHT = IS_MOBILE_UI ? 320 : 420;
 const MIN_INLINE_HEIGHT = 240;
-const MAX_INLINE_HEIGHT = 800;
+const MAX_INLINE_HEIGHT = 1400;
 
 export interface MdMindmapCanvasProps {
   code: string;

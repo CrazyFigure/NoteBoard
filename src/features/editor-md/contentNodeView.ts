@@ -14,6 +14,7 @@ import {
   type ReactNodeViewProps,
   type ReactNodeViewRendererOptions,
 } from '@tiptap/react';
+import { BLOCK_RESIZE_HANDLE_ATTR } from './BlockHeightResizeHandle';
 
 type ViewMutation = MutationRecord | { type: 'selection'; target: Node };
 
@@ -30,6 +31,14 @@ export function contentReactNodeViewRenderer<T = HTMLElement>(
     const view = create(props);
     // 编辑器尚未挂载 React 内容组件时返回空对象，无需处理
     if (!(view instanceof ReactNodeView)) return view;
+    // 放行块级底部调高手柄的鼠标/指针交互，避免被 ProseMirror 截获或误选正文
+    const baseStopEvent = view.stopEvent?.bind(view);
+    view.stopEvent = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest(`[${BLOCK_RESIZE_HANDLE_ATTR}]`)) {
+        return true;
+      }
+      return baseStopEvent ? baseStopEvent(event) : false;
+    };
     view.ignoreMutation = (mutation: ViewMutation) => {
       const { contentDOM } = view;
       if (!view.dom || !contentDOM) return true;

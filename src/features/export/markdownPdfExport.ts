@@ -304,7 +304,7 @@ function cleanupClone(clone: HTMLElement): void {
 
   clone
     .querySelectorAll(
-      'button, .nb-block-drag-handle, .nb-block-drop-indicator, .ProseMirror-gapcursor, input[type="file"], .nb-mindmap-history-bar, .nb-md-mindmap-resize-handle, [data-minimap], .nb-mindmap-node-toolbar, .nb-node-add-btn, .nb-mindmap-resize-handle',
+      'button, .nb-block-drag-handle, .nb-block-drop-indicator, .ProseMirror-gapcursor, input[type="file"], .nb-mindmap-history-bar, .nb-md-mindmap-resize-handle, .nb-block-resize-handle, [data-minimap], .nb-mindmap-node-toolbar, .nb-node-add-btn, .nb-mindmap-resize-handle',
     )
     .forEach((el) => el.remove());
   // 代码块头部只保留语言名称，去掉语言选择的下拉箭头

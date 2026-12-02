@@ -2,7 +2,7 @@
 // 左侧代码编辑 + 右侧实时渲染预览 + 缩放平移 + SVG/PNG 复制与导出
 // 详见 docs/09-开发路线图.md
 
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import '../../styles/canvasEditors.css';
 import { EditorView, keymap, lineNumbers, highlightActiveLineGutter } from '@codemirror/view';
 import { EditorState } from '@codemirror/state';
@@ -37,12 +37,18 @@ import { createColumnEditExtension } from '../editor-code/columnEdit';
 import { createIndentationExtension } from '../editor-code/indentation';
 import { ReadingModeOverlay } from '../reading/ReadingModeOverlay';
 import { requestReadingMode, useIsReading } from '../reading/readingMode';
+import { computeViewportFitScale, prepareDisplaySvg } from './svgDisplay';
 
 interface DiagramSplitEditorProps {
   docKey: string;
 }
 
 type LayoutMode = 'split' | 'code' | 'preview';
+
+const SPLIT_MIN_ZOOM = 0.15;
+const SPLIT_MAX_ZOOM = 8;
+const SPLIT_BUTTON_ZOOM_FACTOR = 1.2;
+const SPLIT_MAX_FIT_ZOOM = 2.0;
 
 /** Mermaid 模块延迟加载 */
 let mermaidModule: typeof import('mermaid') | null = null;
@@ -84,19 +90,56 @@ export function DiagramSplitEditor({ docKey }: DiagramSplitEditorProps) {
   const [svgContent, setSvgContent] = useState<string>('');
   const [renderError, setRenderError] = useState<string | null>(null);
   const [isRendering, setIsRendering] = useState(false);
+  // 用户未手动调整视图前自动适配预览画布大小；切换分屏或图表变更时同步重算
+  const autoFitRef = useRef(true);
+  const previewViewportRef = useRef<HTMLDivElement>(null);
+  const previewContentRef = useRef<HTMLDivElement>(null);
+  const markUserTransform = useCallback(() => {
+    autoFitRef.current = false;
+  }, []);
   const {
     zoom,
     setZoom,
     pan,
     setPan,
     isDragging,
-    resetView,
     canvasProps,
-  } = usePreviewPanZoom();
+  } = usePreviewPanZoom({
+    minZoom: SPLIT_MIN_ZOOM,
+    maxZoom: SPLIT_MAX_ZOOM,
+    onUserTransform: markUserTransform,
+  });
 
   const editorContainerRef = useRef<HTMLDivElement>(null);
   const editorViewRef = useRef<EditorView | null>(null);
   const renderTokenRef = useRef(0);
+
+  // 归一化展示 SVG 的像素尺寸，确保独立 .mermaid / .puml 编辑器按真实宽高计算视口自适应缩放
+  const displaySvg = useMemo(() => (svgContent ? prepareDisplaySvg(svgContent) : null), [svgContent]);
+
+  /** 将预览图表居中并自动适配进当前可见画布区域 */
+  const fitPreview = useCallback(() => {
+    const vp = previewViewportRef.current;
+    const content = previewContentRef.current;
+    if (!vp || !content) return;
+    const nextZoom = computeViewportFitScale({
+      contentWidth: content.offsetWidth,
+      contentHeight: content.offsetHeight,
+      viewportWidth: vp.clientWidth,
+      viewportHeight: vp.clientHeight,
+      paddingX: 28,
+      paddingY: 28,
+      minScale: SPLIT_MIN_ZOOM,
+      maxFitScale: SPLIT_MAX_FIT_ZOOM,
+    });
+    setZoom(nextZoom);
+    setPan({ x: 0, y: 0 });
+  }, [setPan, setZoom]);
+
+  const handleResetView = useCallback(() => {
+    autoFitRef.current = true;
+    fitPreview();
+  }, [fitPreview]);
 
   // 🔴 S12：布局/预览状态 ref 镜像（回收捕获读取最新值）+ 能力注册 + 重挂载恢复
   const extraStateRef = useRef({ layoutMode: 'split' as LayoutMode, zoom: 1, pan: { x: 0, y: 0 } });
@@ -113,9 +156,13 @@ export function DiagramSplitEditor({ docKey }: DiagramSplitEditorProps) {
       pan: { x: number; y: number };
     } | null;
     if (restored?.kind === 'split-diagram') {
+      autoFitRef.current = false;
       setLayoutMode(restored.layoutMode);
       setZoom(restored.zoom);
       setPan(restored.pan);
+    } else {
+      // 切换到无恢复状态的其他图表文件时，重新开启视口自适应缩放
+      autoFitRef.current = true;
     }
     const instanceId = `diag-${docKey}`;
     const dispose = registerEditorCapabilities(
@@ -275,6 +322,21 @@ export function DiagramSplitEditor({ docKey }: DiagramSplitEditorProps) {
     }
   }, [paneMode, splitRatio, stacked]);
 
+  // 预览区出现图表或视口尺寸变化（拖动分栏条、切换分屏/预览）时自动重算最佳适配缩放
+  useLayoutEffect(() => {
+    if (paneMode === 'code' || !displaySvg?.svg) return;
+    if (autoFitRef.current) fitPreview();
+    const vp = previewViewportRef.current;
+    const content = previewContentRef.current;
+    if (typeof ResizeObserver === 'undefined' || (!vp && !content)) return;
+    const observer = new ResizeObserver(() => {
+      if (autoFitRef.current) fitPreview();
+    });
+    if (vp) observer.observe(vp);
+    if (content) observer.observe(content);
+    return () => observer.disconnect();
+  }, [paneMode, displaySvg?.svg, fitPreview]);
+
   // 导出来源：只有渲染出 SVG 后复制/导出才可用
   const exportSource: ChartImageSource | null = svgContent ? { kind: 'svg', svg: svgContent } : null;
   const exportFileName = buildExportFileName(doc?.displayName, diagramType);
@@ -378,9 +440,15 @@ export function DiagramSplitEditor({ docKey }: DiagramSplitEditorProps) {
             <SplitZoomControl
               zoom={zoom}
               compact={compactToolbar}
-              onZoomOut={() => setZoom((z) => Math.max(0.2, z - 0.15))}
-              onZoomIn={() => setZoom((z) => Math.min(4, z + 0.15))}
-              onReset={resetView}
+              onZoomOut={() => {
+                autoFitRef.current = false;
+                setZoom((z) => Math.max(SPLIT_MIN_ZOOM, z / SPLIT_BUTTON_ZOOM_FACTOR));
+              }}
+              onZoomIn={() => {
+                autoFitRef.current = false;
+                setZoom((z) => Math.min(SPLIT_MAX_ZOOM, z * SPLIT_BUTTON_ZOOM_FACTOR));
+              }}
+              onReset={handleResetView}
             />
           )}
 
@@ -466,6 +534,8 @@ export function DiagramSplitEditor({ docKey }: DiagramSplitEditorProps) {
 
         {/* 右侧实时渲染预览区（常驻 DOM） */}
         <div
+          ref={previewViewportRef}
+          onDoubleClick={handleResetView}
           style={{
             display: paneMode === 'code' ? 'none' : 'flex',
             width: paneMode === 'split' && !stacked ? `calc(${(1 - splitRatio) * 100}% - 4px)` : '100%',
@@ -473,7 +543,8 @@ export function DiagramSplitEditor({ docKey }: DiagramSplitEditorProps) {
             overflow: 'hidden',
             position: 'relative',
             background: 'var(--editor-bg, #ffffff)',
-            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
             cursor: isDragging ? 'grabbing' : 'grab',
             touchAction: 'none',
             flexShrink: 0,
@@ -506,39 +577,34 @@ export function DiagramSplitEditor({ docKey }: DiagramSplitEditorProps) {
           )}
 
           {/* 图表画布 */}
-          <div
-            style={{
-              flex: 1,
-              minHeight: 0,
-              width: '100%',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-              transformOrigin: 'center center',
-              transition: isDragging ? 'none' : 'transform 0.08s ease-out',
-              userSelect: 'none',
-            }}
-          >
-            {svgContent ? (
+          {displaySvg ? (
+            <div
+              ref={previewContentRef}
+              style={{
+                flexShrink: 0,
+                transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                transformOrigin: 'center center',
+                transition: isDragging ? 'none' : 'transform 0.08s ease-out',
+                userSelect: 'none',
+              }}
+            >
               <div
                 className="nb-diagram-preview-svg"
                 style={{
-                  maxWidth: '94%',
-                  margin: 'auto',
+                  display: 'inline-flex',
                   padding: compactToolbar ? 12 : 24,
                   background: 'var(--editor-surface, #ffffff)',
                   borderRadius: 8,
                   boxShadow: '0 4px 20px rgba(0,0,0,0.06)',
                 }}
-                dangerouslySetInnerHTML={{ __html: svgContent }}
+                dangerouslySetInnerHTML={{ __html: displaySvg.svg }}
               />
-            ) : (
-              <div style={{ margin: 'auto', color: 'var(--editor-text-muted, #94a3b8)', fontSize: 13, textAlign: 'center' }}>
-                {renderError ? '图表语法有误，请修正代码' : '输入图表代码即可在右侧实时预览'}
-              </div>
-            )}
-          </div>
+            </div>
+          ) : (
+            <div style={{ margin: 'auto', color: 'var(--editor-text-muted, #94a3b8)', fontSize: 13, textAlign: 'center', userSelect: 'none' }}>
+              {renderError ? '图表语法有误，请修正代码' : '输入图表代码即可在右侧实时预览'}
+            </div>
+          )}
         </div>
       </div>
     </div>

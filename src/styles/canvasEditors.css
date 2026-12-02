@@ -208,10 +208,8 @@
   background: var(--editor-accent, #3b82f6);
 }
 
-/* 图表预览 SVG 自适应容器宽度，避免窄屏竖屏下撑出画布 */
+/* 图表预览 SVG 由视口缩放容器统一控制比例，保留固有尺寸不被 max-width: 100% 压缩 */
 .nb-diagram-preview-svg svg {
-  max-width: 100%;
-  height: auto;
   display: block;
 }
 

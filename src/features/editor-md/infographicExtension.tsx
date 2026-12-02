@@ -16,6 +16,7 @@ import { buildExportFileName, type ChartImageSource } from '../export/chartExpor
 import { Tooltip } from '../../components/Tooltip';
 import { InfographicBlockCore } from './infographicCore';
 import { consumeBlockEditFocus } from './blockEditFocus';
+import { BlockHeightResizeHandle, stopAtomBlockControlEvent } from './BlockHeightResizeHandle';
 
 /** Infographic 交互微反馈样式注入（支持 Hover 与 Active 动效反馈） */
 const INFOGRAPHIC_STYLES = `
@@ -152,6 +153,7 @@ function InfographicComponent({ node, editor, updateAttributes, selected }: Node
   const [editValue, setEditValue] = useState('');
   const [showTemplateDropdown, setShowTemplateDropdown] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [customHeight, setCustomHeight] = useState<number | null>(null);
   // 关闭回调保持稳定引用，避免弹窗内 Esc 监听反复重绑
   const closeFullscreen = useCallback(() => setFullscreen(false), []);
 
@@ -161,6 +163,7 @@ function InfographicComponent({ node, editor, updateAttributes, selected }: Node
   const [fullscreenEl, setFullscreenEl] = useState<HTMLDivElement | null>(null);
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -212,7 +215,7 @@ function InfographicComponent({ node, editor, updateAttributes, selected }: Node
 
   if (editing) {
     return (
-      <NodeViewWrapper as="div" style={{ display: 'block', margin: '14px 0' }}>
+      <NodeViewWrapper as="div" style={{ display: 'block', margin: '14px 0' }} contentEditable={false}>
         <style>{INFOGRAPHIC_STYLES}</style>
         <div
           style={{
@@ -329,6 +332,7 @@ function InfographicComponent({ node, editor, updateAttributes, selected }: Node
           <textarea
             ref={textareaRef}
             data-nb-markdown-block-source=""
+            spellCheck={false}
             value={editValue}
             onChange={(e) => setEditValue(e.target.value)}
             placeholder="输入 Infographic 结构化配置 (YAML 或 JSON)..."
@@ -355,6 +359,7 @@ function InfographicComponent({ node, editor, updateAttributes, selected }: Node
               resize: 'vertical',
               outline: 'none',
               lineHeight: 1.5,
+              userSelect: 'text',
             }}
           />
         </div>
@@ -454,6 +459,7 @@ function InfographicComponent({ node, editor, updateAttributes, selected }: Node
 
         {/* 内容展示区 */}
         <div
+          ref={bodyRef}
           onDoubleClick={() => {
             setEditValue(code);
             setEditing(true);
@@ -461,10 +467,12 @@ function InfographicComponent({ node, editor, updateAttributes, selected }: Node
           style={{
             padding: '14px',
             display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
+            flexDirection: customHeight !== null ? 'column' : 'row',
+            alignItems: customHeight !== null ? undefined : 'center',
+            justifyContent: customHeight !== null ? undefined : 'center',
             overflow: 'auto',
             minHeight: 80,
+            height: customHeight ?? undefined,
             cursor: 'default',
           }}
         >
@@ -491,7 +499,7 @@ function InfographicComponent({ node, editor, updateAttributes, selected }: Node
           )}
 
           {!error && data && (
-            <div ref={setInlineEl} style={{ width: '100%' }}>
+            <div ref={setInlineEl} style={{ width: '100%', margin: customHeight !== null ? 'auto 0' : undefined }}>
               <InfographicRenderer data={data} />
             </div>
           )}
@@ -502,6 +510,15 @@ function InfographicComponent({ node, editor, updateAttributes, selected }: Node
             </span>
           )}
         </div>
+
+        <BlockHeightResizeHandle
+          targetRef={bodyRef}
+          height={customHeight}
+          onHeightChange={setCustomHeight}
+          minHeight={120}
+          maxHeight={1600}
+          label="调整信息图高度"
+        />
       </div>
 
       {/* 全屏放大模态框：支持拖动平移、Ctrl+滚轮缩放 */}
@@ -510,13 +527,14 @@ function InfographicComponent({ node, editor, updateAttributes, selected }: Node
           title="Infographic 信息图预览"
           exportSource={exportSource}
           exportFileName={exportFileName}
+          maxInitialZoom={1.6}
           onClose={closeFullscreen}
         >
           <div
             ref={setFullscreenEl}
             style={{
               // 平移缩放容器按内容收缩，这里给定明确宽度，避免百分比宽度失去参照
-              width: 'min(900px, calc(100vw - 80px))',
+              width: 'min(960px, calc(100vw - 80px))',
               background: 'var(--editor-surface, #ffffff)',
               borderRadius: 12,
               padding: 24,
@@ -534,7 +552,7 @@ function InfographicComponent({ node, editor, updateAttributes, selected }: Node
 /** Infographic 块节点定义 */
 export const InfographicBlock = InfographicBlockCore.extend({
   addNodeView() {
-    return ReactNodeViewRenderer(InfographicComponent);
+    return ReactNodeViewRenderer(InfographicComponent, { stopEvent: stopAtomBlockControlEvent });
   },
   addCommands() {
     return {

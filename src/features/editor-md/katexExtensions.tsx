@@ -17,6 +17,7 @@ import { observe } from './viewportActivation';
 import { cancelTask, scheduleTask } from './viewportWorkScheduler';
 import { MathInlineCore, MathBlockCore } from './mathCore';
 import { consumeBlockEditFocus } from './blockEditFocus';
+import { stopAtomBlockControlEvent } from './BlockHeightResizeHandle';
 
 // KaTeX 生成的 HTML 依赖官方字体与布局样式；随 Markdown 编辑器分包加载，避免首屏额外开销。
 
@@ -180,11 +181,12 @@ function MathComponent({ node, editor, updateAttributes, selected }: NodeViewPro
 
   if (editing) {
     return (
-      <NodeViewWrapper as={isBlock ? 'div' : 'span'} style={{ display: isBlock ? 'block' : 'inline-block' }}>
+      <NodeViewWrapper as={isBlock ? 'div' : 'span'} style={{ display: isBlock ? 'block' : 'inline-block' }} contentEditable={false}>
         <textarea
           ref={inputRef}
           // 行内公式用 Enter 完成编辑，保留 Shift+Enter 作为换行键。
           data-nb-markdown-block-source={isBlock ? '' : undefined}
+          spellCheck={false}
           value={editValue}
           onChange={(e) => setEditValue(e.target.value)}
           onBlur={() => {
@@ -215,6 +217,7 @@ function MathComponent({ node, editor, updateAttributes, selected }: NodeViewPro
             color: 'var(--editor-text)',
             resize: 'vertical',
             outline: 'none',
+            userSelect: 'text',
           }}
         />
       </NodeViewWrapper>
@@ -268,7 +271,7 @@ function MathComponent({ node, editor, updateAttributes, selected }: NodeViewPro
 /** 行内数学公式 $...$ */
 export const MathInline = MathInlineCore.extend({
   addNodeView() {
-    return ReactNodeViewRenderer(MathComponent);
+    return ReactNodeViewRenderer(MathComponent, { stopEvent: stopAtomBlockControlEvent });
   },
   addCommands() {
     return {
@@ -287,7 +290,7 @@ export const MathInline = MathInlineCore.extend({
 /** 块级数学公式 $$...$$ */
 export const MathBlock = MathBlockCore.extend({
   addNodeView() {
-    return ReactNodeViewRenderer(MathComponent);
+    return ReactNodeViewRenderer(MathComponent, { stopEvent: stopAtomBlockControlEvent });
   },
   addCommands() {
     return {

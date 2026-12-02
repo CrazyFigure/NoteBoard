@@ -443,6 +443,8 @@ export function VisualKernel({
       onKeyDownCapture={suppressBlockSourceShiftEnter}
       onContextMenu={(e) => {
         if (!editor || readOnly) return;
+        // 块级源码框与输入控件保留浏览器原生右键菜单（支持复制/粘贴/全选）
+        if (e.target instanceof Element && e.target.closest('input, textarea, select')) return;
         e.preventDefault();
         e.stopPropagation();
 

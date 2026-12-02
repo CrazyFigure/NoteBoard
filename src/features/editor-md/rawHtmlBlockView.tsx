@@ -19,6 +19,7 @@ import { findMdDocKeyByEditor } from './editorInstances';
 import { handleRenderedHtmlLinkClick, isAbsoluteLocalPath, resolveRelativeDocPath } from './linkHandler';
 import { ISOLATED_BODY_CLASS, renderRawHtmlPreview } from './rawHtmlRender';
 import { formatShortcut } from '../../core/shortcuts';
+import { BLOCK_RESIZE_HANDLE_ATTR, BlockHeightResizeHandle } from './BlockHeightResizeHandle';
 
 /** 可视化模式插入的空 HTML 块 */
 export function insertRawHtmlContent() {
@@ -132,7 +133,12 @@ export function RawHtmlBlockComponent({ node, editor, getPos, selected, updateAt
   // 新插入的空块直接进入编辑
   const [editing, setEditing] = useState(() => raw === '' && editor.isEditable);
   const [draft, setDraft] = useState('');
+  const [customHeight, setCustomHeight] = useState<number | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const contentRef = useRef<HTMLElement | null>(null);
+  const setContentRef = (el: HTMLElement | null) => {
+    contentRef.current = el;
+  };
   const baseDir = documentBaseDir(editor);
   const preview = useMemo(
     () => renderRawHtmlPreview(raw, (src) => resolveLocalSrc(src, baseDir), { isolate: true }),
@@ -240,7 +246,7 @@ export function RawHtmlBlockComponent({ node, editor, getPos, selected, updateAt
       // 双击进入编辑：在第二次按下时（捕获阶段）判定，而非依赖 dblclick——
       // 渲染内容里的链接、图片会被浏览器当作拖拽源，按下后轻微移动即取消 dblclick，导致这些区域双击无效
       onMouseDownCapture={(e: ReactMouseEvent<HTMLElement>) => {
-        if (e.detail !== 2 || e.button !== 0 || (e.target as Element).closest('button')) return;
+        if (e.detail !== 2 || e.button !== 0 || (e.target as Element).closest(`button, [${BLOCK_RESIZE_HANDLE_ATTR}]`)) return;
         e.preventDefault();
         e.stopPropagation();
         startEditing();
@@ -248,7 +254,9 @@ export function RawHtmlBlockComponent({ node, editor, getPos, selected, updateAt
     >
       {preview.kind === 'render' ? (
         <div
+          ref={setContentRef}
           className="nb-md-html-render"
+          style={customHeight !== null ? { height: customHeight, overflow: 'auto' } : undefined}
           // 内容已经过 DOMPurify 白名单过滤
           dangerouslySetInnerHTML={{ __html: preview.html }}
           // 链接一律拦截原生跳转；Ctrl/Cmd + 单击或中键单击用系统默认浏览器打开（本地文件在 NoteBoard 内打开）
@@ -261,7 +269,9 @@ export function RawHtmlBlockComponent({ node, editor, getPos, selected, updateAt
         />
       ) : preview.kind === 'isolated' ? (
         <div
+          ref={setContentRef}
           className="nb-md-html-render is-isolated"
+          style={customHeight !== null ? { height: customHeight, overflow: 'auto' } : undefined}
           // Shadow DOM 内的点击冒泡到这里，链接处理按事件路径取实际目标
           onClick={(e) => {
             handleRenderedHtmlLinkClick(e);
@@ -273,7 +283,12 @@ export function RawHtmlBlockComponent({ node, editor, getPos, selected, updateAt
           <IsolatedHtml html={preview.html} styles={preview.styles} />
         </div>
       ) : (
-        <pre className="nb-md-raw-block nb-md-raw-html" data-label="HTML">
+        <pre
+          ref={setContentRef}
+          className="nb-md-raw-block nb-md-raw-html"
+          data-label="HTML"
+          style={customHeight !== null ? { height: customHeight, overflow: 'auto' } : undefined}
+        >
           {/* 空块：新建后未输入即失焦，或清空了源码 */}
           {raw || '空 HTML 块（双击编辑）'}
         </pre>
@@ -294,6 +309,15 @@ export function RawHtmlBlockComponent({ node, editor, getPos, selected, updateAt
           </Tooltip>
         </span>
       )}
+      <BlockHeightResizeHandle
+        overlay
+        targetRef={contentRef}
+        height={customHeight}
+        onHeightChange={setCustomHeight}
+        minHeight={60}
+        maxHeight={1600}
+        label="调整 HTML 块高度"
+      />
     </NodeViewWrapper>
   );
 }
