@@ -532,6 +532,11 @@ export function resolveWikiTarget(
   const cleaned = target.trim().replace(/\\/g, '/').replace(/^(\.\/)+/, '').replace(/^\/+/, '');
   if (!cleaned) return null;
   const lower = cleaned.toLowerCase();
+  // 显式相对路径由迁移插件生成，必须相对当前笔记解析，避免误跳到仓库根的同名笔记。
+  if (fromPath && /^\.{1,2}[\\/]/.test(target.trim())) {
+    const absolute = joinRelativePath(dirnameOf(fromPath), target.trim().replace(/\\/g, '/'));
+    return snapshot.byPathKey.get(pathKey(absolute)) ?? snapshot.byPathKey.get(pathKey(`${absolute}.md`)) ?? null;
+  }
 
   if (!lower.includes('/')) {
     const byName = snapshot.byName.get(lower);

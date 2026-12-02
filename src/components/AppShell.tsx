@@ -12,6 +12,7 @@ import { WelcomeScreen } from './WelcomeScreen';
 import { ToastContainer } from './Toast';
 import { PromptDialogHost } from './PromptDialogHost';
 import { ExportResultDialogHost } from './ExportResultDialogHost';
+import { FolderTransferDialogHost } from '../features/noteTransfer/FolderTransferDialog';
 import { WikiLinkDialogHost } from '../features/wikilink/WikiLinkDialogHost';
 import { LinkGraphHost } from '../features/wikilink/LinkGraphHost';
 import { RailToggle } from './rail/RailToggle';
@@ -665,6 +666,7 @@ export function AppShell(_props: { children?: React.ReactNode }) {
 
       {/* 全局导出结果弹窗 */}
       <ExportResultDialogHost />
+      <FolderTransferDialogHost />
 
       {/* 双向链接插入 / 编辑弹窗 */}
       <WikiLinkDialogHost />

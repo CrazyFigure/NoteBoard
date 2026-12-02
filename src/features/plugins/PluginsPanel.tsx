@@ -1,6 +1,6 @@
 // 设置中的插件目录与已安装管理，安装操作立即生效，不与外观设置的临时预览混用。
 import { useEffect, useState } from 'react';
-import { Download, RefreshCw, FileText, FileSpreadsheet, Presentation, FileType, LayoutDashboard, DraftingCompass, BookOpen, Trash2 } from 'lucide-react';
+import { Download, RefreshCw, FileText, FileSpreadsheet, Presentation, FileType, LayoutDashboard, DraftingCompass, BookOpen, Trash2, Import } from 'lucide-react';
 import { initializePlugins, usePluginStore } from '../../stores/pluginStore';
 import { OFFICIAL_PLUGINS, isNewerPluginVersion, type PluginId } from './pluginTypes';
 import pluginChangelog from './pluginChangelog.json';
@@ -22,7 +22,7 @@ function pluginHistory(id: PluginId, ...extra: Array<{ version: string; changelo
   return [...entries.values()].sort((a, b) => isNewerPluginVersion(a.version, b.version) ? -1 : isNewerPluginVersion(b.version, a.version) ? 1 : 0).slice(0, CHANGELOG_LIMIT);
 }
 
-export const PLUGIN_ICONS = { word: FileText, excel: FileSpreadsheet, powerpoint: Presentation, pdf: FileType, cad: DraftingCompass, epub: BookOpen, notability: BookOpen, goodnotes: BookOpen, workbench: LayoutDashboard };
+export const PLUGIN_ICONS = { word: FileText, excel: FileSpreadsheet, powerpoint: Presentation, pdf: FileType, cad: DraftingCompass, epub: BookOpen, notability: BookOpen, goodnotes: BookOpen, workbench: LayoutDashboard, 'note-import': Import };
 
 /** target 来自一次性跳转：字体区或某个插件卡片，定位后短暂高亮。 */
 export function PluginsPanel({ target }: { target?: string | null }) {

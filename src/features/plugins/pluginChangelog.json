@@ -114,6 +114,13 @@
       "changelog": "支持 .note 笔迹、内嵌预览及附件，复杂内容可能不完整；支持翻页、缩放和触屏。"
     }
   ],
+  "note-import": [
+    {
+      "version": "1.0.0",
+      "date": "2026-12-02",
+      "changelog": "支持导入 Obsidian 文件夹或 ZIP，以及思源导出的 Markdown ZIP，保留目录、附件和可解析的笔记链接。"
+    }
+  ],
   "pdf": [
     {
       "version": "1.4.2",

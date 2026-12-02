@@ -46,8 +46,11 @@ function ExportResultDialog() {
     if (!path) return;
     closeStore();
     try {
-      const { openDocument } = await import('../features/editor-code/orchestration/openDocument');
-      await openDocument(path);
+      if (request.status === 'success' && request.openExternal) await ipc.openWithDefaultApp(path);
+      else {
+        const { openDocument } = await import('../features/editor-code/orchestration/openDocument');
+        await openDocument(path);
+      }
     } catch (error) {
       showToast(`打开文件失败：${describe(error, '未知错误')}`, 'error');
     }

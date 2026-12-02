@@ -185,13 +185,16 @@ function sameHeading(left: string, right: string): boolean {
 }
 
 /** 在已挂载的编辑器中滚动到指定标题；成功返回 true */
-export function revealHeading(docKey: string, heading: string): boolean {
+export function revealHeading(docKey: string, heading: string, readSlug = false): boolean {
+  // Markdown 的 #片段通常是标题小写并以连字符连接的写法，双链仍按原标题匹配。
+  const matches = (text: string) => sameHeading(text, heading) || readSlug
+    && text.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s+/g, '-') === heading.toLowerCase();
   const editor = getMdTipTapEditor(docKey);
   if (editor && !editor.isDestroyed && editor.view.dom.isConnected) {
     let targetPos: number | null = null;
     editor.state.doc.descendants((node, pos) => {
       if (targetPos !== null) return false;
-      if (node.type.name === 'heading' && sameHeading(node.textContent, heading)) {
+      if (node.type.name === 'heading' && matches(node.textContent)) {
         targetPos = pos;
         return false;
       }
@@ -216,7 +219,7 @@ export function revealHeading(docKey: string, heading: string): boolean {
     for (let lineNumber = 1; lineNumber <= doc.lines; lineNumber += 1) {
       const line = doc.line(lineNumber);
       const match = /^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/.exec(line.text);
-      if (match && sameHeading(match[1], heading)) {
+      if (match && matches(match[1])) {
         view.dispatch({ selection: { anchor: line.from }, scrollIntoView: true });
         view.focus();
         return true;

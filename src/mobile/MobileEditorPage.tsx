@@ -10,6 +10,7 @@ import {
   Code2,
   Eye,
   FileOutput,
+  FileDown,
   ListTree,
   MoreVertical,
   Save,
@@ -39,6 +40,7 @@ import { requestReadingMode, supportsReadingMode } from '../features/reading/rea
 // 历史记录：查看界面覆盖整个编辑页，按需懒加载
 import { HistoryHost } from '../features/versionHistory/HistoryHost';
 import { openVersionHistory } from '../features/versionHistory/versionHistoryStore';
+import { showExportError } from '../stores/exportResultStore';
 
 export interface MobileEditorPageProps {
   activeTab: Tab | null;
@@ -99,6 +101,18 @@ export function MobileEditorPage({ activeTab, activeEditor, getMarkdownEditorRea
         label: activeTab.viewMode === 'source' ? '切换到可视化模式' : '切换到源码模式',
         icon: activeTab.viewMode === 'source' ? <Eye size={18} /> : <Code2 size={18} />,
         onSelect: () => emit('toggle-md-view-mode', { key: activeTab.key }),
+      });
+      moreActions.push({
+        key: 'export-markdown',
+        label: '导出 Markdown（带附件）',
+        icon: <FileDown size={18} />,
+        onSelect: () => {
+          // 移动端将相同的 ZIP 交给系统保存选择器，网页移动端交给浏览器下载。
+          void import('../features/noteTransfer/noteArchiveExport').then(({ exportNoteArchive }) => exportNoteArchive({
+            kind: 'note', key: activeTab.key, path: activeTab.path, displayName: activeTab.displayName,
+            workspace: useMobileStore.getState().currentFolder,
+          })).catch((error: unknown) => showExportError(error, '导出 Markdown 失败'));
+        },
       });
     }
     if (supportsReadingMode(activeTab)) {

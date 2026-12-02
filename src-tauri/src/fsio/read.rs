@@ -63,6 +63,44 @@ pub fn read_xmind_bytes(path: &Path) -> Result<Vec<u8>, String> {
     fs::read(path).map_err(|error| format!("读取 XMind 文件失败: {}", error))
 }
 
+/// 与网页文件接口统一单文件上限，归档只读取用户选择范围内的普通文件。
+pub fn read_note_archive_bytes(path: &Path, root: &Path) -> Result<Vec<u8>, String> {
+    const LIMIT: u64 = 50 * 1024 * 1024;
+    let root = dunce::canonicalize(root).map_err(|e| e.to_string())?;
+    let target = dunce::canonicalize(path).map_err(|e| e.to_string())?;
+    let meta = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+    if !meta.is_file() || target == root || !target.starts_with(&root) {
+        return Err("文件不在可导出的目录范围内，或不是普通文件".into());
+    }
+    let file = fs::File::open(target).map_err(|e| e.to_string())?;
+    let size = file.metadata().map_err(|e| e.to_string())?.len();
+    if size > LIMIT {
+        return Err("文件超过 50 MB 上限".into());
+    }
+    let mut bytes = Vec::with_capacity(size as usize);
+    file.take(LIMIT + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > LIMIT {
+        return Err("文件读取期间超过 50 MB 上限".into());
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+#[test]
+fn note_archive_preserves_binary_and_refuses_files_outside_its_read_root() {
+    let base = tempfile::tempdir().unwrap();
+    let root = base.path().join("笔记");
+    fs::create_dir(&root).unwrap();
+    let file = root.join("附件.pdf");
+    let outside = base.path().join("外部附件.pdf");
+    let bytes = [0xff, 0, 0x14];
+    fs::write(&file, bytes).unwrap();
+    fs::write(&outside, bytes).unwrap();
+    assert_eq!(read_note_archive_bytes(&file, &root).unwrap(), bytes);
+    assert!(read_note_archive_bytes(&outside, &root).is_err());
+    assert!(read_note_archive_bytes(&root, &root).is_err());
+}
+
 /// 读取文件并探测编码与行尾符
 pub fn read_file(path: &Path) -> Result<FileReadResult, String> {
     let metadata = fs::metadata(path).map_err(|e| format!("无法读取文件信息: {}", e))?;

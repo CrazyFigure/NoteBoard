@@ -128,7 +128,9 @@ pub fn abs_to_rel(root: &Path, abs: &Path) -> Option<String> {
 pub fn is_ignored_name(name: &str, is_dir: bool) -> bool {
     let lower = name.to_lowercase();
     if is_dir {
-        return matches!(lower.as_str(), ".git" | ".svn" | ".hg" | TMP_DIR | META_DIR | HISTORY_DIR);
+        // 导入只在完整落盘后同步最终目录，暂存中的半成品不上传。
+        return matches!(lower.as_str(), ".git" | ".svn" | ".hg" | TMP_DIR | META_DIR | HISTORY_DIR)
+            || lower.starts_with(".nb-import-");
     }
     matches!(lower.as_str(), ".ds_store" | "thumbs.db" | "desktop.ini")
         || lower.starts_with("~$")

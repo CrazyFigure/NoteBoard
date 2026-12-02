@@ -19,6 +19,7 @@ import { showToast } from '../stores/toastStore';
 import { ToastContainer } from '../components/Toast';
 import { PromptDialogHost } from '../components/PromptDialogHost';
 import { ExportResultDialogHost } from '../components/ExportResultDialogHost';
+import { FolderTransferDialogHost } from '../features/noteTransfer/FolderTransferDialog';
 import { WikiLinkDialogHost } from '../features/wikilink/WikiLinkDialogHost';
 import { LinkGraphHost } from '../features/wikilink/LinkGraphHost';
 import { UnsavedGuardDialog } from '../features/editor-code/UnsavedGuardDialog';
@@ -273,6 +274,7 @@ export function MobileShell() {
       <ToastContainer />
       <PromptDialogHost />
       <ExportResultDialogHost />
+      <FolderTransferDialogHost />
 
       {/* 双向链接插入 / 编辑弹窗 */}
       <WikiLinkDialogHost />

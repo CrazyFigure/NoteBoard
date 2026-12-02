@@ -15,10 +15,12 @@ export interface ExportedFile {
   path: string | null;
   /** 导出文件名（含扩展名） */
   fileName: string;
+  /** ZIP 等格式使用系统默认程序打开。 */
+  openExternal?: boolean;
 }
 
 export type ExportResultRequest =
-  | { id: number; status: 'success'; title: string; path: string; fileName: string }
+  | { id: number; status: 'success'; title: string; path: string; fileName: string; openExternal?: boolean }
   | { id: number; status: 'error'; title: string; message: string };
 
 /** 新请求的分布式省略类型：去掉自增 id */
@@ -69,6 +71,7 @@ export function showExportSuccess(file: ExportedFile, title: string): void {
     title,
     path: file.path,
     fileName: file.fileName || baseNameOf(file.path),
+    ...(file.openExternal ? { openExternal: true } : {}),
   });
 }
 

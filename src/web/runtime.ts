@@ -215,6 +215,24 @@ export async function invoke<T>(command: string, rawArgs: Record<string, unknown
       // 专用查看端点按格式限额且流式发送，普通附件与上传的限制保持不变。
       const bytes = await readFile(String(args.path), { preview:true }); result = bytes.buffer; break;
     }
+    case 'read_note_archive_file': {
+      // 服务端仍按当前用户与共享路径校验每个文件，并执行工作区文件大小上限。
+      const bytes = await readFile(String(args.path));
+      result = bytes.buffer;
+      break;
+    }
+    case 'write_note_archive_file': {
+      // 复用现有独占上传，写入已存在的文件时服务端拒绝。
+      const response = await fetch(`/api/upload?path=${encodeURIComponent(String(args.path))}`, {
+        method: 'POST', credentials: 'same-origin', headers: { 'X-NoteBoard-Request': '1' },
+        body: args.bytes as BodyInit,
+      });
+      if (response.status === 401) redirectToLogin();
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error ?? '写入导入文件失败');
+      result = payload;
+      break;
+    }
     case 'read_pdf_file_range': {
       // 只接受精确的 206 响应，防止代理忽略 Range 后意外下载整份大文件。
       const { path, begin, end, size } = args as { path: string; begin: number; end: number; size: number };

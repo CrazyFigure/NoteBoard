@@ -1,5 +1,6 @@
 // 官方插件协议独立于 React 和编辑器内核，插件更新不要求重新构建主程序。
-export type PluginId = 'word' | 'excel' | 'powerpoint' | 'pdf' | 'cad' | 'epub' | 'notability' | 'goodnotes' | 'workbench';
+export type PluginId = 'word' | 'excel' | 'powerpoint' | 'pdf' | 'cad' | 'epub' | 'notability' | 'goodnotes' | 'workbench' | 'note-import';
+export type ViewerPluginId = Exclude<PluginId, 'note-import'>;
 
 export interface PluginManifest {
   id: PluginId;
@@ -62,10 +63,11 @@ export const OFFICIAL_PLUGINS: Array<{ id: PluginId; name: string; description: 
   { id: 'notability', name: 'Notability 阅读', description: '只读查看笔迹、内嵌预览与附件，复杂内容可能不完整', formats: 'NOTE' },
   { id: 'goodnotes', name: 'Goodnotes 阅读', description: '只读查看笔迹、内嵌预览与附件，复杂内容可能不完整', formats: 'GOODNOTES' },
   { id: 'workbench', name: '多维表格工作台', description: '自由组合数据、任务、日程与笔记', formats: '多维表格视图' },
+  { id: 'note-import', name: '笔记导入', description: '从 Obsidian 和思源迁移笔记、目录和附件', formats: 'Obsidian · 思源 Markdown ZIP' },
 ];
 
 /** 按扩展名选取查看插件，完全独立于插件是否已经安装。 */
-export function previewPluginFor(path: string): PluginId | null {
+export function previewPluginFor(path: string): ViewerPluginId | null {
   const ext = path.split('.').pop()?.toLowerCase();
   if (ext === 'doc' || ext === 'docx') return 'word';
   if (ext === 'xls' || ext === 'xlsx') return 'excel';

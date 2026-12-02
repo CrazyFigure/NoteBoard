@@ -7,5 +7,6 @@
   {"id":"epub","name":"EPUB 阅读","description":"EPUB 电子书阅读","version":"1.1.1","changelog":"沉浸阅读入口改为书本图标，与其他格式一致。"},
   {"id":"notability","name":"Notability 阅读","description":"NOTE 笔迹、预览及附件只读兼容解析","version":"1.0.1","minAppVersion":"0.7.5","changelog":"沉浸阅读入口改为书本图标，与其他格式一致。"},
   {"id":"goodnotes","name":"Goodnotes 阅读","description":"GOODNOTES 笔迹、预览及附件只读兼容解析","version":"1.0.1","minAppVersion":"0.7.5","changelog":"沉浸阅读入口改为书本图标，与其他格式一致。"},
-  {"id":"workbench","name":"多维表格工作台","description":"自由组合多表格数据","version":"1.1.2","changelog":"修复组件拖手无法拖动排序，支持触屏拖动与方向键微调。"}
+  {"id":"workbench","name":"多维表格工作台","description":"自由组合多表格数据","version":"1.1.2","changelog":"修复组件拖手无法拖动排序，支持触屏拖动与方向键微调。"},
+  {"id":"note-import","name":"笔记导入","description":"导入 Obsidian 库与思源 Markdown ZIP","version":"1.0.0","minAppVersion":"0.9.5","changelog":"支持导入 Obsidian 文件夹或 ZIP，以及思源导出的 Markdown ZIP，保留目录、附件和可解析的笔记链接。"}
 ]

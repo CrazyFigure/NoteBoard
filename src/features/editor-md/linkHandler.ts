@@ -136,9 +136,22 @@ export async function handleLinkClick(rawHref: string, currentDocKey: string): P
 
   // 计算目标绝对路径
   let targetPath = baseDir ? resolveRelativeDocPath(baseDir, href) : href;
+  let heading = '';
 
   try {
-    let existsResult = await ipc.pathExists(targetPath);
+    // 迁移的标准 Markdown 链接可能包含章节锚点，旧文档里实际含 # 的文件名仍优先匹配。
+    const suffixIndex = href.search(/[?#]/);
+    const hashIndex = href.indexOf('#');
+    let existsResult = href.includes('?') ? { exists: false, isDir: false } : await ipc.pathExists(targetPath);
+    if (!existsResult.exists && suffixIndex > 0) {
+      const file = href.slice(0, suffixIndex);
+      targetPath = baseDir ? resolveRelativeDocPath(baseDir, file) : file;
+      existsResult = await ipc.pathExists(targetPath);
+      if (hashIndex > 0) {
+        const fragment = href.slice(hashIndex + 1);
+        try { heading = decodeURIComponent(fragment); } catch { heading = fragment; }
+      }
+    }
 
     // 若原路径不存在，尝试自动补充 .md 扩展名再进行检查
     if (!existsResult.exists && !targetPath.toLowerCase().endsWith('.md')) {
@@ -156,7 +169,11 @@ export async function handleLinkClick(rawHref: string, currentDocKey: string): P
         await ipc.revealInExplorer(targetPath);
       } else {
         // 如果是文件，在 NoteBoard 内部打开（HTML 按「HTML 链接打开方式」设置可交给系统浏览器）
-        await openLinkedDocument(targetPath);
+        const opened = await openLinkedDocument(targetPath);
+        if (heading && opened !== 'failed' && /\.(?:md|markdown)$/i.test(targetPath)) {
+          const { revealHeading, whenDocumentReady } = await import('../wikilink/wikiLinkNavigation');
+          whenDocumentReady(targetPath, (key) => revealHeading(key, heading, true));
+        }
       }
       return true;
     } else {

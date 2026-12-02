@@ -4,7 +4,7 @@
 // 详见 docs/09-开发路线图.md 阶段5
 
 import { useState, useCallback } from 'react';
-import { FilePlus, FolderPlus, LocateFixed, ChevronsDownUp, RotateCw, FolderOpen, Search } from 'lucide-react';
+import { FilePlus, FolderPlus, LocateFixed, ChevronsDownUp, RotateCw, FolderOpen, Search, Archive } from 'lucide-react';
 import { useExplorerStore, isSubPath } from './explorerStore';
 import { useTreeData } from './useTreeData';
 import { useReveal } from './useReveal';
@@ -27,6 +27,7 @@ import './explorer.css';
 // 网页多用户：“我的笔记 / 共享给我”切换
 import { ExplorerSpaces } from '../account/ExplorerSpaces';
 import { SHARED_ROOT, isMultiUser, isSharedPath } from '../account/accountState';
+import { canTransferFolder, showFolderTransfer } from '../noteTransfer/folderTransferStore';
 
 // ── Explorer 组件 ──
 
@@ -247,6 +248,11 @@ export function Explorer() {
         <ActionButton label="打开文件夹" hue={ACTION_HUES.openFolder} onClick={openFolderDialog}>
           <FolderOpen size={15} />
         </ActionButton>
+        {/* 当前根目录也能直接打包，无需先打开它的上级文件夹。 */}
+        {canTransferFolder(root) && <ActionButton label="文件夹导入与导出" hue={ACTION_HUES.transfer}
+          onClick={() => showFolderTransfer(root, root, handleRefresh)}>
+          <Archive size={15} />
+        </ActionButton>}
         {/* 全局搜索（与 Ctrl/Cmd+Shift+F 相同；移动端不提供） */}
         {SUPPORTS_LOCAL_SEARCH && !IS_MOBILE_UI && showSearchButton && (
           <ActionButton
@@ -357,6 +363,7 @@ const ACTION_HUES = {
   newFolder: '#f59e0b',
   refresh: '#10b981',
   openFolder: '#f97316',
+  transfer: '#0ea5e9',
   search: '#8b5cf6',
 } as const;
 

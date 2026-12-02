@@ -1,0 +1,84 @@
+/* 复用输入弹窗与编辑器主题色，长路径和小屏内容均可滚动。 */
+.nb-transfer-dialog {
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+}
+
+.nb-transfer-dialog .nb-prompt-title,
+.nb-transfer-dialog .nb-prompt-desc {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.nb-transfer-dialog .nb-prompt-desc {
+  color: var(--editor-text-secondary);
+}
+
+.nb-transfer-body,
+.nb-transfer-list {
+  display: grid;
+  gap: 8px;
+}
+
+.nb-transfer-import {
+  border-top: 1px solid var(--editor-border);
+  padding-top: 8px;
+}
+
+.nb-transfer-action {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 10px;
+  color: var(--editor-text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  text-align: left;
+}
+
+.nb-transfer-action > svg {
+  flex: none;
+  color: var(--editor-accent);
+}
+
+.nb-transfer-action:hover:not(:disabled),
+.nb-transfer-action:focus-visible {
+  border-color: var(--editor-border);
+  background: color-mix(in srgb, var(--editor-accent) 9%, transparent);
+}
+
+.nb-transfer-action:active:not(:disabled) {
+  background: color-mix(in srgb, var(--editor-accent) 16%, transparent);
+}
+
+.nb-transfer-action:disabled {
+  opacity: .55;
+  cursor: wait;
+}
+
+.nb-transfer-action small,
+.nb-transfer-detail,
+.nb-transfer-warnings {
+  display: block;
+  color: var(--editor-text-secondary);
+  font-size: .92em;
+  overflow-wrap: anywhere;
+}
+
+.nb-transfer-action small {
+  margin-top: 2px;
+}
+
+.nb-transfer-warnings {
+  margin: 0;
+  padding-inline-start: 1.25em;
+}
+
+.nb-transfer-error {
+  color: var(--error-500, #ef4444);
+  overflow-wrap: anywhere;
+}

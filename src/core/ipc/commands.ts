@@ -264,6 +264,16 @@ export async function readPreviewFile(path: string): Promise<Uint8Array> {
   return new Uint8Array(await invoke<ArrayBuffer>('read_preview_file', { path }));
 }
 
+/** 导出附件与备份文件使用原始字节，原生端约束文件必须位于选定的目录。 */
+export async function readNoteArchiveFile(path: string, root: string): Promise<Uint8Array> {
+  return new Uint8Array(await invoke<ArrayBuffer>('read_note_archive_file', { path, root }));
+}
+
+/** 网页端直接流式上传压缩包条目，移动与桌面复用原始字节写入。 */
+export function writeNoteArchiveFile(path: string, bytes: Uint8Array): Promise<WriteResult> {
+  return IS_WEB ? invoke<WriteResult>('write_note_archive_file', { path, bytes }) : saveBinaryFile(path, bytes);
+}
+
 /** PDF 每次最多读取 1 MiB，避免大文件在宿主与插件间完整复制。 */
 export async function readPdfFileRange(path: string, begin: number, end: number, size: number): Promise<Uint8Array> {
   return new Uint8Array(await invoke<ArrayBuffer>('read_pdf_file_range', { path, begin, end, size }));

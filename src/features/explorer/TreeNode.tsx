@@ -16,6 +16,7 @@ import {
   AppWindow,
   Share2,
   Users,
+  Archive,
 } from 'lucide-react';
 import { Tooltip } from '../../components/Tooltip';
 import type { FileTreeNode } from '../../core/ipc/types';
@@ -36,6 +37,7 @@ import { IS_WEB } from '../../core/platform';
 // 网页多用户：共享入口、共享标记与共享路径内的操作限制
 import { isMultiUser, isSharedPath } from '../account/accountState';
 import { describeGrants, useShareStore } from '../account/shareStore';
+import { canTransferFolder, showFolderTransfer } from '../noteTransfer/folderTransferStore';
 
 interface TreeNodeProps {
   node: FileTreeNode;
@@ -396,7 +398,7 @@ const TreeNodeImpl = memo(function TreeNodeImpl({
     setRevealed(node.path, false);
     const menuWidth = 180;
     // 网页共享菜单项多占一行
-    const menuHeight = (node.isDir ? 230 : 225) + (canShare ? 30 : 0);
+    const menuHeight = (node.isDir ? 260 : 225) + (canShare ? 30 : 0);
     const x = e.clientX + menuWidth > window.innerWidth ? Math.max(8, e.clientX - menuWidth) : e.clientX;
     const y = e.clientY + menuHeight > window.innerHeight ? Math.max(8, e.clientY - menuHeight) : e.clientY;
     setMenuPos({ x, y });
@@ -725,6 +727,18 @@ const TreeNodeImpl = memo(function TreeNodeImpl({
             icon={Download}
             label="下载到本机"
             onClick={() => { setMenuPos(null); void ipc.openWithDefaultApp(node.path); }}
+          />}
+
+          {/* 右键直接选择子目录，导出与导入范围均绑定到当前节点。 */}
+          {node.isDir && !node.isSymlink && canTransferFolder(node.path) && <ContextMenuItem
+            icon={Archive}
+            label="文件夹导入与导出"
+            onClick={() => {
+              setMenuPos(null);
+              showFolderTransfer(node.path, root, async () => {
+                useExplorerStore.getState().updateChildren(node.path, await loadChildren(node.path));
+              });
+            }}
           />}
 
           {/* 网页多用户：把自己的文件或文件夹共享给其他用户 */}

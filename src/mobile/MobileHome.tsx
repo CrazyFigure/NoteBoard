@@ -40,6 +40,7 @@ import type { FileTreeNode, FavoriteNode } from '../core/ipc/types';
 import * as ipc from '../core/ipc/commands';
 import { IS_WEB } from '../core/platform';
 import { isMultiUser } from '../features/account/accountState';
+import { canTransferFolder, showFolderTransfer } from '../features/noteTransfer/folderTransferStore';
 import { getExplorerFileIcon } from '../features/explorer/fileIcons';
 import { basenameOf, isSubPath, pathKey, PATH_SEP } from '../features/explorer/pathUtils';
 import { useFavoritesStore } from '../features/favorites/favoritesStore';
@@ -232,6 +233,7 @@ function Breadcrumb() {
 
 function FilesSection({ onEntryMenu }: { onEntryMenu: (node: FileTreeNode) => void }) {
   const entries = useMobileStore((s) => s.entries);
+  const currentFolder = useMobileStore((s) => s.currentFolder);
   const loading = useMobileStore((s) => s.loading);
   const listError = useMobileStore((s) => s.listError);
   const location = useMobileStore((s) => s.location);
@@ -295,6 +297,9 @@ function FilesSection({ onEntryMenu }: { onEntryMenu: (node: FileTreeNode) => vo
           </button>
         )}
         <IconButton icon={<RefreshCw size={17} />} label="刷新" onClick={() => void refreshCurrentFolder()} className="nb-m-location-refresh" />
+        {currentFolder && !needsPermission && !listError && canTransferFolder(currentFolder) &&
+          <IconButton icon={<Archive size={17} />} label="文件夹导入与导出"
+            onClick={() => showFolderTransfer(currentFolder, currentFolder, refreshCurrentFolder)} />}
       </div>
       <Breadcrumb />
       <div className="nb-m-list">
@@ -586,6 +591,11 @@ export function MobileHome() {
       },
       { key: 'rename', label: '重命名', icon: <Pencil size={18} />, onSelect: () => setRenameNode(menuNode) },
     ];
+    // 长按选择特定子目录，无需更改当前文件列表的位置。
+    if (menuNode.isDir && !menuNode.isSymlink && canTransferFolder(menuNode.path)) {
+      actions.push({ key: 'folder-transfer', label: '文件夹导入与导出', icon: <Archive size={18} />,
+        onSelect: () => showFolderTransfer(menuNode.path, useMobileStore.getState().currentFolder, refreshCurrentFolder) });
+    }
     if (!menuNode.isDir) {
       actions.push({ key: 'share', label: '分享 / 用其他应用打开', icon: <Share2 size={18} />, onSelect: () => void shareEntry(menuNode.path) });
       actions.push(
