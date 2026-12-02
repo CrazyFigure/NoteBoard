@@ -2005,7 +2005,7 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
 
   // ── 节点拖拽核心逻辑 (Pointer Events 丝滑整树拖拽) ──
 
-  // 节点按下准备拖拽
+  // 节点按下只记录拖拽起点，保留节点和其子元素的原生点击与双击。
   const handleNodePointerDown = (e: React.PointerEvent, layoutNode: LayoutNode) => {
     // 只读态、非左键、根节点或概要主题不启动节点拖拽
     if (readOnlyRef.current || e.button !== 0 || layoutNode.level === 0 || layoutNode.summaryOf) return;
@@ -2029,13 +2029,6 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
     }
 
     e.stopPropagation();
-
-    // 在画布容器上捕获指针，避免拖动途中子节点样式或挂载变化导致丢帧或失去释放事件
-    try {
-      (containerRef.current ?? (e.currentTarget as HTMLElement)).setPointerCapture(e.pointerId);
-    } catch {
-      // ignore
-    }
 
     dragSessionRef.current = {
       pointerId: e.pointerId,
@@ -2068,7 +2061,7 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
   };
 
   // 全局指针移动：处理拖拽中位移计算与最近有效落点判定，或画布平移
-  const handlePointerMove = (e: React.PointerEvent) => {
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     // 连接模式：预览线跟随指针
     if (connectFromRef.current) {
       const point = clientToWorld(e.clientX, e.clientY);
@@ -2089,6 +2082,31 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
     }
 
     if (e.pointerId !== session.pointerId) return;
+
+    if (!session.isDragging) {
+      // 滤掉 4px 以内的指针抖动，让单击、双击仍发给原来的节点。
+      const deltaX = Math.abs(e.clientX - session.startX);
+      const deltaY = Math.abs(e.clientY - session.startY);
+      if (deltaX <= 4 && deltaY <= 4) return;
+
+      // 真正开始拖动时立即让画布捕获指针，以便节点移出视口或指针离开画布时仍能收到松手事件。
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // 指针已失效时，仍可处理画布收到的后续事件。
+      }
+      session.isDragging = true;
+      // 按住多选中的节点拖动：多选的顶层节点一起搬移
+      const multi = multiSelectedIdsRef.current;
+      session.sourceIds =
+        multi.length > 1 && multi.includes(session.sourceNode.id)
+          ? getTopLevelMindNodeIds(root, multi)
+          : [session.sourceNode.id];
+      setIsDraggingNode(true);
+      setDraggedIds(session.sourceIds);
+      document.body.style.cursor = 'grabbing';
+    }
+
     pendingDragPointRef.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
     if (dragMoveFrameRef.current === null) dragMoveFrameRef.current = requestAnimationFrame(flushNodeDrag);
   };
@@ -2096,27 +2114,7 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
   /** 按显示帧移动预览并判定落点；相同落点不触发 React 重绘，树结构仍只在松手时提交。 */
   applyDragPointRef.current = (point) => {
     const session = dragSessionRef.current;
-    if (!session || point.pointerId !== session.pointerId) return;
-    const deltaX = Math.abs(point.x - session.startX);
-    const deltaY = Math.abs(point.y - session.startY);
-
-    // 位移超过 4px 正式激活拖拽状态
-    if (!session.isDragging) {
-      if (deltaX > 4 || deltaY > 4) {
-        session.isDragging = true;
-        // 按住多选中的节点拖动：多选的顶层节点一起搬移
-        const multi = multiSelectedIdsRef.current;
-        session.sourceIds =
-          multi.length > 1 && multi.includes(session.sourceNode.id)
-            ? getTopLevelMindNodeIds(root, multi)
-            : [session.sourceNode.id];
-        setIsDraggingNode(true);
-        setDraggedIds(session.sourceIds);
-        document.body.style.cursor = 'grabbing';
-      } else {
-        return;
-      }
-    }
+    if (!session?.isDragging || point.pointerId !== session.pointerId) return;
 
     // 更新跟随光标的半透明悬浮卡片
     const sourceIds = session.sourceIds ?? [session.sourceNode.id];
@@ -2173,7 +2171,7 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
     }
 
     const session = dragSessionRef.current;
-    if (!session || e.pointerId !== session.pointerId) return;
+    if (!session?.isDragging || e.pointerId !== session.pointerId) return;
 
     // 最后一个 pointermove 可能尚在等待绘制；pointerup 的坐标作为最终落点采样。
     pendingDragPointRef.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
@@ -2191,12 +2189,10 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
     const currentDropTarget = dropTargetRef.current;
     const sourceId = session.sourceNode.id;
     const sourceIds = session.sourceIds ?? [sourceId];
-    const wasDragging = session.isDragging;
-
     resetNodeDrag();
 
-    // 若处于真实拖拽态且存在有效落点，执行整树转移
-    if (wasDragging && currentDropTarget) {
+    // 存在有效落点时，执行整树转移
+    if (currentDropTarget) {
       const nextRoot = moveMindNodesForLayout(
         rootRef.current,
         sourceIds,
@@ -2306,7 +2302,14 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
   // 触点抬起改在 window 捕获阶段统一登记：概要端点、控制点、宽度手柄在 pointerup 时会阻止冒泡，
   // 画布自身的 onPointerUp 收不到，触点表里会残留"幽灵手指"，导致之后双指捏合失效
   useEffect(() => {
-    const handleEnd = (e: PointerEvent) => handleTouchPointerEndRef.current(e);
+    const handleEnd = (e: PointerEvent) => {
+      handleTouchPointerEndRef.current(e);
+      // 尚未捕获指针时，鼠标可能在画布外松开，也需要清除待拖动状态。
+      const session = dragSessionRef.current;
+      if (session?.pointerId === e.pointerId && !session.isDragging) {
+        dragSessionRef.current = null;
+      }
+    };
     window.addEventListener('pointerup', handleEnd, true);
     window.addEventListener('pointercancel', handleEnd, true);
     return () => {

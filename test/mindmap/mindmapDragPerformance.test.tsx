@@ -93,6 +93,52 @@ describe('导图拖动按帧更新', () => {
     await nextFrame();
   };
 
+  it('轻微抖动仍可点击和双击节点，超过阈值的移动才由画布捕获指针', async () => {
+    const branch = node('a');
+    const title = branch.querySelector('.nb-mindmap-title-line')!;
+    const start = point('a');
+    const jitter = { x: start.x + 4, y: start.y + 4 };
+    // jsdom 不会根据指针捕获重定向点击，通过观察捕获调用防止回归。
+    const capture = vi.fn();
+    canvas.setPointerCapture = capture;
+    await act(async () => {
+      pointer(title, 'pointerdown', start);
+      pointer(title, 'pointermove', jitter);
+      pointer(title, 'pointerup', jitter);
+      title.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(capture).not.toHaveBeenCalled();
+    expect(branch.hasAttribute('data-selected')).toBe(true);
+
+    await act(async () => {
+      pointer(title, 'pointerdown', start);
+      pointer(title, 'pointerup', start);
+      title.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+    expect(capture).not.toHaveBeenCalled();
+    expect(branch.querySelector('.nb-mindmap-title-editor')).not.toBeNull();
+
+    // 从另一节点开始拖动，超过阈值后立即捕获，落点计算仍按显示帧执行。
+    const other = point('b');
+    await act(async () => {
+      pointer(node('b'), 'pointerdown', other);
+      pointer(canvas, 'pointermove', { x: other.x + 5, y: other.y });
+    });
+    expect(capture).toHaveBeenCalledExactlyOnceWith(1);
+    expect(host.querySelector('.nb-mindmap-drag-preview')).toBeNull();
+  });
+
+  it('未越过拖动阈值时在画布外松手，随后移动指针不会开始拖动', async () => {
+    await act(async () => {
+      pointer(node('a'), 'pointerdown', point('a'));
+      pointer(document.body, 'pointerup', point('a'));
+      pointer(canvas, 'pointermove', point('b'));
+    });
+    await nextFrame();
+    expect(host.querySelector('.nb-mindmap-drag-preview')).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it('触控板同一帧多次平移只写一次变换，且累加全部增量', async () => {
     const layer = host.querySelector('.nb-mindmap-transform') as HTMLElement;
     const initial = layer.style.transform;
