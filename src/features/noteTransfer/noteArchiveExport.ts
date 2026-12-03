@@ -2,15 +2,12 @@ import JSZip from 'jszip';
 import * as ipc from '../../core/ipc/commands';
 import { IS_WEB } from '../../core/platform';
 import { useDocumentStore } from '../../stores/documentStore';
-import { showExportError, showExportSuccess } from '../../stores/exportResultStore';
-import { showConfirm } from '../../stores/promptDialogStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useSyncStore } from '../../stores/syncStore';
 import { resolveGlobalDir, syncSnapshotOf } from '../editor-md/imageStorage';
 import { escapeHtmlAttribute } from '../editor-md/imageCore';
 import { resolveRelativeDocPath } from '../editor-md/linkHandler';
 import { basenameOf, dirnameOf, isSubPath, pathKey, relativePathBetween } from '../explorer/pathUtils';
-import { exportBlobWithDialog } from '../export/chartExport';
 import { flushDocument } from '../session/documentSession';
 import { resolveWikiLinkFresh } from '../wikilink/wikiLinkNavigation';
 import { EMBED_IMAGE_EXTENSIONS, formatWikiLinkInner, formatWikiLinkMarkdown, parseWikiLinkInner, wikiLinkLabel } from '../wikilink/wikiLinkSyntax';
@@ -20,7 +17,8 @@ import {
 } from './archivePaths';
 import { rewriteMarkdownDestinations, scanMarkdownDestinations } from './markdownDestinations';
 
-type ExportRequest =
+/** 单篇笔记与文件夹打包所需的源路径及工作区范围。 */
+export type ExportRequest =
   | { kind: 'note'; key: string; path: string | null; displayName: string; workspace: string | null }
   | { kind: 'markdown' | 'backup'; path: string; workspace: string | null };
 
@@ -202,24 +200,4 @@ export async function buildNoteArchive(request: ExportRequest) {
     addFile(entry, bytes);
   }
   return { archive, warnings };
-}
-
-/** 按全局结果提示交付 ZIP，失败和取消均不会修改原文档。 */
-export async function exportNoteArchive(request: ExportRequest): Promise<void> {
-  try {
-    const { archive, warnings } = await buildNoteArchive(request);
-    if (warnings.size && !await showConfirm({
-      title: '部分附件无法打包',
-      description: `有 ${warnings.size} 个引用指向不可访问或不在导出范围内的文件：${[...warnings].slice(0, 3).join('、')}。继续导出将保留原链接。`,
-      confirmLabel: '继续导出',
-    })) return;
-
-    const base = request.kind === 'note' ? request.displayName.replace(MARKDOWN_FILE, '') : basenameOf(request.path);
-    const name = suggestedArchiveName(base, request.kind === 'note' ? '未命名' : '文件夹');
-    const blob = await archive.generateAsync({ type: 'blob', streamFiles: true, compression: 'DEFLATE', compressionOptions: { level: 3 } });
-    const file = await exportBlobWithDialog(blob, `${name}${request.kind === 'backup' ? '-备份' : ''}.zip`, [{ name: 'ZIP 压缩包', extensions: ['zip'] }]);
-    if (file) showExportSuccess({ ...file, openExternal: true }, request.kind === 'backup' ? '已导出文件夹备份' : '已导出 Markdown');
-  } catch (error) {
-    showExportError(error, '导出笔记失败');
-  }
 }

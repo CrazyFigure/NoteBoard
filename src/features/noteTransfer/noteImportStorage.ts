@@ -17,7 +17,12 @@ export async function suggestImportFolder(folder: string, name: string): Promise
 }
 
 /** 先完整写入同目录下的临时目录，写入成功才将其发布成用户选择的目录名。 */
-export async function saveImportedNotes(folder: string, name: string, plan: NoteImportPlan): Promise<void> {
+export async function saveImportedNotes(
+  folder: string,
+  name: string,
+  plan: NoteImportPlan,
+  onFileWritten?: (count: number) => void,
+): Promise<void> {
   if (!validArchiveName(name) || name.startsWith('.')) throw new Error('请输入有效的文件夹名称');
   const destination = joinPath(folder, name);
   if ((await ipc.pathExists(destination)).exists) throw new Error('已存在同名文件或文件夹，请换一个名称');
@@ -36,6 +41,7 @@ export async function saveImportedNotes(folder: string, name: string, plan: Note
       await ipc.createDir(parts.reduce(joinPath, temporary), child);
     }
     let total = 0;
+    let writtenFiles = 0;
     for (const file of plan.files) {
       const bytes = await file.read();
       total += bytes.length;
@@ -44,6 +50,9 @@ export async function saveImportedNotes(folder: string, name: string, plan: Note
       }
       const result = await ipc.writeNoteArchiveFile(file.path.split('/').reduce(joinPath, temporary), bytes);
       if (!result.ok) throw new Error(`无法写入 ${file.path}`);
+      // 仅在写入成功后推进计数，目录创建与最终发布由原有事务流程完成。
+      writtenFiles += 1;
+      onFileWritten?.(writtenFiles);
     }
     await ipc.renamePath(temporary, destination);
   } catch (error) {

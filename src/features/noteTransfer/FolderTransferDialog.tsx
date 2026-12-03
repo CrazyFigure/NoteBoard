@@ -1,16 +1,16 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { Archive, FileDown, FolderInput, Import, X } from 'lucide-react';
+import { Archive, FileDown, FolderInput, Import, Loader2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Tooltip } from '../../components/Tooltip';
 import { IS_NATIVE_MOBILE } from '../../core/platform';
 import { usePluginStore } from '../../stores/pluginStore';
 import { showToast } from '../../stores/toastStore';
 import { canManageInstance, isSharedPath } from '../account/accountState';
-import { showExportError } from '../../stores/exportResultStore';
 import { openPluginSettings } from '../plugins/openPluginSettings';
 import { loadNoteImporter } from '../plugins/pluginService';
 import { validArchiveName } from './archivePaths';
 import { useFolderTransferStore } from './folderTransferStore';
+import { exportNoteArchive } from './noteArchiveExportFlow';
 import type { NoteImportPlan, NoteImportSource } from './noteImportTypes';
 import './noteTransfer.css';
 
@@ -27,7 +27,13 @@ function FolderTransferDialog({ target }: { target: Target }) {
   const initialized = usePluginStore((state) => state.initialized);
   const [plan, setPlan] = useState<NoteImportPlan | null>(null);
   const [name, setName] = useState('');
-  const [busy, setBusy] = useState('');
+  const [busy, setBusy] = useState<'prepare' | 'save' | null>(null);
+  // 写入进度只记录已完成的文件，准备和发布目录时继续显示等待状态。
+  const [writtenFiles, setWrittenFiles] = useState(0);
+  const totalFiles = plan?.files.length ?? 0;
+  const busyMessage = busy === 'prepare'
+    ? '正在检查导入内容'
+    : writtenFiles < totalFiles ? '正在写入笔记和附件' : '正在完成导入';
   const [error, setError] = useState('');
   const dialogRef = useRef<HTMLDivElement>(null);
   const zipInput = useRef<HTMLInputElement>(null);
@@ -44,8 +50,8 @@ function FolderTransferDialog({ target }: { target: Target }) {
   }, [initialized, canImport]);
 
   const prepare = async (source: NoteImportSource) => {
-    if (!installed?.enabled) return;
-    setBusy('正在检查导入内容');
+    if (!installed?.enabled || busy) return;
+    setBusy('prepare');
     setError('');
     try {
       const importer = await loadNoteImporter(installed.manifest.version);
@@ -56,19 +62,20 @@ function FolderTransferDialog({ target }: { target: Target }) {
       setPlan(next);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
-    } finally { setBusy(''); }
+    } finally { setBusy(null); }
   };
 
   const save = async () => {
     if (!plan || busy) return;
     setError('');
-    setBusy('正在写入笔记和附件');
+    setWrittenFiles(0);
+    setBusy('save');
     try {
       const { saveImportedNotes } = await import('./noteImportStorage');
-      await saveImportedNotes(target.folder, name.trim(), plan);
+      await saveImportedNotes(target.folder, name.trim(), plan, setWrittenFiles);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
-      setBusy('');
+      setBusy(null);
       return;
     }
     close();
@@ -78,9 +85,7 @@ function FolderTransferDialog({ target }: { target: Target }) {
 
   const exportFolder = (kind: 'markdown' | 'backup') => {
     close();
-    showToast('正在打包文件夹', 'info');
-    void import('./noteArchiveExport').then(({ exportNoteArchive }) => exportNoteArchive({ kind, path: target.folder, workspace: target.workspace }))
-      .catch((failure: unknown) => showExportError(failure, '导出笔记失败'));
+    void exportNoteArchive({ kind, path: target.folder, workspace: target.workspace });
   };
   const pickZip = (format: 'obsidian' | 'siyuan') => {
     zipFormat.current = format;
@@ -153,7 +158,20 @@ function FolderTransferDialog({ target }: { target: Target }) {
                   </div>}
                 </div>
               )}
-              {busy && <div role="status" className="nb-transfer-detail">{busy}</div>}
+              {busy && (
+                <div className="nb-transfer-progress">
+                  <div className="nb-transfer-progress-row">
+                    <div className="nb-transfer-status" role="status">
+                      <Loader2 size={16} className="nb-prompt-spin" aria-hidden="true" />
+                      {busyMessage}
+                    </div>
+                    {busy === 'save' && totalFiles > 0 && <span aria-hidden="true">{writtenFiles} / {totalFiles} 个文件</span>}
+                  </div>
+                  {busy === 'save' && totalFiles > 0 && (
+                    <progress className="nb-transfer-progress-bar" aria-label="文件写入进度" value={writtenFiles} max={totalFiles} />
+                  )}
+                </div>
+              )}
               {error && <div role="alert" className="nb-transfer-error">{error}</div>}
               <input ref={zipInput} hidden type="file" accept=".zip,application/zip,application/x-zip-compressed" onChange={(event) => {
                 const file = event.target.files?.[0];

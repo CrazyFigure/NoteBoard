@@ -2,7 +2,7 @@
 // 渲染来自 toastStore 的轻量通知
 
 import { useToastStore } from '../stores/toastStore';
-import { AlertCircle, AlertTriangle, CheckCircle, Info, X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle, Info, Loader2, X } from 'lucide-react';
 import { Tooltip } from './Tooltip';
 
 export function ToastContainer() {
@@ -33,8 +33,12 @@ export function ToastContainer() {
         const isWarning = toast.type === 'warning';
         const isError = toast.type === 'error';
         const isSuccess = toast.type === 'success';
+        // 加载提示随任务结束移除，等待期间允许操作提示下方的界面。
+        const isLoading = toast.type === 'loading';
 
-        const icon = isError ? (
+        const icon = isLoading ? (
+          <Loader2 size={16} className="nb-prompt-spin" color="var(--editor-accent, #3b82f6)" style={{ flexShrink: 0 }} aria-hidden="true" />
+        ) : isError ? (
           <AlertCircle size={16} color="var(--error-500, #ef4444)" style={{ flexShrink: 0 }} />
         ) : isWarning ? (
           <AlertTriangle size={16} color="var(--warning-600, #f59e0b)" style={{ flexShrink: 0 }} />
@@ -48,7 +52,7 @@ export function ToastContainer() {
           <div
             key={toast.id}
             style={{
-              pointerEvents: 'auto',
+              pointerEvents: isLoading ? 'none' : 'auto',
               display: 'flex',
               alignItems: 'center',
               gap: 10,
@@ -70,9 +74,9 @@ export function ToastContainer() {
             }}
           >
             {icon}
-            <span style={{ flex: 1 }}>{toast.message}</span>
+            <span role={isLoading ? 'status' : undefined} style={{ flex: 1 }}>{toast.message}</span>
             {/* 关闭提示按钮，带 Hover 与 Active 反馈 */}
-            <Tooltip content="关闭提示" side="top" sideOffset={4}>
+            {!isLoading && <Tooltip content="关闭提示" side="top" sideOffset={4}>
               <button
                 type="button"
                 onClick={() => removeToast(toast.id)}
@@ -108,7 +112,7 @@ export function ToastContainer() {
               >
                 <X size={14} />
               </button>
-            </Tooltip>
+            </Tooltip>}
           </div>
         );
       })}

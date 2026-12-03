@@ -40,7 +40,7 @@ import { requestReadingMode, supportsReadingMode } from '../features/reading/rea
 // 历史记录：查看界面覆盖整个编辑页，按需懒加载
 import { HistoryHost } from '../features/versionHistory/HistoryHost';
 import { openVersionHistory } from '../features/versionHistory/versionHistoryStore';
-import { showExportError } from '../stores/exportResultStore';
+import { exportNoteArchive } from '../features/noteTransfer/noteArchiveExportFlow';
 
 export interface MobileEditorPageProps {
   activeTab: Tab | null;
@@ -108,10 +108,10 @@ export function MobileEditorPage({ activeTab, activeEditor, getMarkdownEditorRea
         icon: <FileDown size={18} />,
         onSelect: () => {
           // 移动端将相同的 ZIP 交给系统保存选择器，网页移动端交给浏览器下载。
-          void import('../features/noteTransfer/noteArchiveExport').then(({ exportNoteArchive }) => exportNoteArchive({
+          void exportNoteArchive({
             kind: 'note', key: activeTab.key, path: activeTab.path, displayName: activeTab.displayName,
             workspace: useMobileStore.getState().currentFolder,
-          })).catch((error: unknown) => showExportError(error, '导出 Markdown 失败'));
+          });
         },
       });
     }

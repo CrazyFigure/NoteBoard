@@ -73,6 +73,57 @@
   margin-top: 2px;
 }
 
+/* 将当前阶段和真实写入数量放在同一行，窄屏时允许计数换行。 */
+.nb-transfer-progress {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--editor-accent) 9%, var(--editor-surface));
+  color: var(--editor-text-secondary);
+  font-size: .92em;
+}
+
+.nb-transfer-progress-row,
+.nb-transfer-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nb-transfer-progress-row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.nb-transfer-status svg {
+  flex: none;
+  color: var(--editor-accent);
+}
+
+.nb-transfer-progress-bar {
+  width: 100%;
+  height: 4px;
+  appearance: none;
+  border: none;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--editor-border);
+  accent-color: var(--editor-accent);
+}
+
+.nb-transfer-progress-bar::-webkit-progress-bar {
+  background: var(--editor-border);
+}
+
+.nb-transfer-progress-bar::-webkit-progress-value {
+  background: var(--editor-accent);
+}
+
+.nb-transfer-progress-bar::-moz-progress-bar {
+  background: var(--editor-accent);
+}
+
 .nb-transfer-warnings {
   margin: 0;
   padding-inline-start: 1.25em;

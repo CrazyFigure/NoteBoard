@@ -104,8 +104,10 @@ describe('导入落盘', () => {
   });
 
   it('落盘失败只回收本次的临时目录，保留现有笔记', async () => {
+    const onFileWritten = vi.fn();
     vi.mocked(ipc.writeNoteArchiveFile).mockRejectedValueOnce(new Error('磁盘写入失败'));
-    await expect(saveImportedNotes(parent, '仓库', plan)).rejects.toThrow('磁盘写入失败');
+    await expect(saveImportedNotes(parent, '仓库', plan, onFileWritten)).rejects.toThrow('磁盘写入失败');
+    expect(onFileWritten).not.toHaveBeenCalled();
     const temporary = vi.mocked(ipc.createDir).mock.calls[0][1];
     expect(temporary).toMatch(/^\.nb-import-/);
     expect(ipc.renamePath).not.toHaveBeenCalled();
@@ -116,7 +118,13 @@ describe('导入落盘', () => {
     vi.mocked(ipc.pathExists).mockResolvedValueOnce({ exists: true, isDir: true });
     await expect(saveImportedNotes(parent, '仓库', plan)).rejects.toThrow('已存在');
     expect(ipc.createDir).not.toHaveBeenCalled();
-    await saveImportedNotes(parent, '仓库 (2)', plan);
+    const onFileWritten = vi.fn();
+    await saveImportedNotes(parent, '仓库 (2)', {
+      ...plan,
+      files: [...plan.files, { ...plan.files[0], path: '项目/b.md' }],
+    }, onFileWritten);
+    expect(onFileWritten.mock.calls).toEqual([[1], [2]]);
+    expect(onFileWritten).toHaveBeenCalledBefore(vi.mocked(ipc.renamePath));
     expect(ipc.renamePath).toHaveBeenCalledWith(expect.stringContaining('.nb-import-'), `${parent}\\仓库 (2)`);
     expect(ipc.moveToTrash).not.toHaveBeenCalled();
   });

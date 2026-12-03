@@ -9,6 +9,7 @@ import { showToast } from '../../stores/toastStore';
 import { showExportError, showExportSuccess } from '../../stores/exportResultStore';
 import { getMdTipTapEditor } from '../editor-md/editorInstances';
 import { defaultPdfPath, exportMarkdownPdf } from '../export/markdownPdfExport';
+import { exportNoteArchive } from '../noteTransfer/noteArchiveExportFlow';
 import { ToolbarButton, ToolbarDropdown, ToolbarDropdownItem } from './ToolbarComponents';
 import { useExplorerStore } from '../explorer/explorerStore';
 
@@ -27,10 +28,8 @@ export function MarkdownExportMenu({ tab, editor: propEditor }: MarkdownExportMe
     if (exporting) return;
     setExporting(true);
     try {
-      const { exportNoteArchive } = await import('../noteTransfer/noteArchiveExport');
       await exportNoteArchive({ kind: 'note', key: tab.key, path: tab.path, displayName: tab.displayName, workspace: useExplorerStore.getState().root });
-    } catch (error) { showExportError(error, '导出 Markdown 失败'); }
-    finally { setExporting(false); }
+    } finally { setExporting(false); }
   };
 
   const handleExportPdf = useCallback(async () => {

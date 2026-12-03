@@ -7,7 +7,7 @@ import { create } from 'zustand';
 export interface ToastItem {
   id: string;
   message: string;
-  type?: 'info' | 'warning' | 'error' | 'success';
+  type?: 'info' | 'warning' | 'error' | 'success' | 'loading';
   duration?: number;
   /** 分组键：同一分组只保留最新一条（例如连续的同步结果提示） */
   key?: string;
@@ -15,8 +15,8 @@ export interface ToastItem {
 
 interface ToastStore {
   toasts: ToastItem[];
-  // 显示 Toast
-  showToast: (message: string, type?: ToastItem['type'], duration?: number, key?: string) => void;
+  // 返回提示 ID，异步任务可在结束时移除自己的提示。
+  showToast: (message: string, type?: ToastItem['type'], duration?: number, key?: string) => string;
   // 移除 Toast
   removeToast: (id: string) => void;
 }
@@ -41,6 +41,7 @@ export const useToastStore = create<ToastStore>((set) => ({
         }));
       }, duration);
     }
+    return id;
   },
   removeToast: (id) =>
     set((state) => ({
