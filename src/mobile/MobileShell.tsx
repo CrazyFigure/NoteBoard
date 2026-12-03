@@ -121,7 +121,7 @@ export function MobileShell() {
     return () => cancelAnimationFrame(frame);
   }, [resolvedTheme, page]);
 
-  // 打开新文档（文件列表、链接、外部传入等任何来源）后自动进入编辑页；全部关闭后回到首页
+  // 打开文档（文件列表、链接、外部传入等任何来源）后进入编辑页。活动文档关闭后回到首页。
   const previousActiveKeyRef = useRef<string | null>(activeKey);
   useEffect(() => {
     const previous = previousActiveKeyRef.current;

@@ -5,6 +5,7 @@
 import { create } from 'zustand';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { DocumentKind } from '../core/ipc/types';
+import { IS_MOBILE_UI } from '../core/platform';
 import { normalizePath, pathKey, sameKey, PATH_SEP } from '../features/explorer/pathUtils';
 // 🔴 R4-05/D05：disposeTabLifecycleAsync 独立入口需终结 documents 记录
 //    （documentStore 不依赖 windowStore——单向依赖无循环）
@@ -201,9 +202,11 @@ function getCurrentWindowLabelSafe(): string | null {
   }
 }
 
-/** 关闭当前标签时优先选中左侧最近的存留标签，没有左侧标签时再选右侧；后台关闭不切换。 */
+/** 关闭后台标签时保留活动项。关闭当前标签时，移动端回首页，桌面端优先选中左侧标签。 */
 function resolveActiveKeyAfterClose(tabs: Tab[], activeKey: string | null, closingKeys: readonly string[]): string | null {
   if (activeKey === null || !closingKeys.includes(activeKey)) return activeKey;
+  // 移动端每次只显示一篇文档，清空活动项使关闭回到首页，并避免自动加载相邻的恢复草稿。
+  if (IS_MOBILE_UI) return null;
   const activeIndex = tabs.findIndex((tab) => tab.key === activeKey);
   // 按当前标签顺序向左查找，批量关闭时跳过同批次移除的标签。
   for (let index = activeIndex - 1; index >= 0; index -= 1) {

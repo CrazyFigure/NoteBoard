@@ -1,10 +1,15 @@
-// 外壳级窗口标题同步测试：验证桌面 AppShell 与移动端 MobileShell 在打开/切换/回主页时的标题同步。
+// 验证桌面与移动外壳在打开、切换、关闭文档时的导航和窗口标题。
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const setTitleMock = vi.fn().mockResolvedValue(undefined);
 
+// 使用移动界面配置跑移动外壳，路径与原生接口仍使用测试环境的默认配置。
+vi.mock('@/core/platform', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/core/platform')>(),
+  IS_MOBILE_UI: true,
+}));
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({
     label: 'nb-main',
@@ -32,6 +37,7 @@ vi.mock('@/core/ipc/commands', () => ({
   moveAppToBackground: vi.fn().mockResolvedValue(undefined),
   setTrafficLightsHidden: vi.fn().mockResolvedValue(undefined),
   unregisterDocument: vi.fn().mockResolvedValue(undefined),
+  deleteStagedFile: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('@/components/titlebar/TitleBar', () => ({ TitleBar: () => null }));
 vi.mock('@/components/statusbar/StatusBar', () => ({ StatusBar: () => null }));
@@ -46,7 +52,6 @@ vi.mock('@/components/FileDropOverlay', () => ({ FileDropOverlay: () => null }))
 vi.mock('@/components/shell/EditorStack', () => ({ EditorStack: () => null }));
 vi.mock('@/components/shell/CompactModeNotice', () => ({ CompactModeNotice: () => null }));
 vi.mock('@/features/outline/OutlinePanel', () => ({ OutlinePanel: () => null }));
-vi.mock('@/features/editor-code/UnsavedGuardDialog', () => ({ UnsavedGuardDialog: () => null }));
 vi.mock('@/features/explorer/Explorer', () => ({ Explorer: () => null }));
 vi.mock('@/features/search/SearchReplaceBar', () => ({ SearchReplaceBar: () => null }));
 vi.mock('@/features/toolbar/EditorToolbar', () => ({ EditorToolbar: () => null }));
@@ -54,10 +59,6 @@ vi.mock('@/features/external/MissingFileDialog', () => ({ MissingFileDialog: () 
 vi.mock('@/features/external/ExternalChangeDialog', () => ({ ExternalChangeDialog: () => null }));
 vi.mock('@/features/versionHistory/HistoryHost', () => ({ HistoryHost: () => null }));
 vi.mock('@/features/window/windowManager', () => ({ performWindowClose: vi.fn() }));
-vi.mock('@/features/staging/stagingManager', () => ({
-  discardStagedDocuments: vi.fn(),
-  stashPendingDocuments: vi.fn(),
-}));
 vi.mock('@/features/session/closedWindowSession', () => ({
   saveCurrentWindowSnapshot: vi.fn(),
   loadRestoredTab: vi.fn().mockResolvedValue('loaded'),
@@ -84,8 +85,6 @@ vi.mock('@/features/welcome/welcomeActions', () => ({
   newText: vi.fn(),
 }));
 vi.mock('@/mobile/MobileHome', () => ({ MobileHome: () => null }));
-vi.mock('@/mobile/MobileEditorPage', () => ({ MobileEditorPage: () => null }));
-vi.mock('@/mobile/components', () => ({ PromptDialog: () => null }));
 vi.mock('@/mobile/mobileFiles', () => ({
   consumeIncomingFiles: vi.fn().mockResolvedValue(undefined),
   navigateUp: vi.fn().mockResolvedValue(false),
@@ -95,8 +94,13 @@ vi.mock('@/mobile/mobileFiles', () => ({
 }));
 
 import { AppShell } from '@/components/AppShell';
+import { TooltipProvider } from '@/components/Tooltip';
+import * as ipc from '@/core/ipc/commands';
+import { loadRestoredTab } from '@/features/session/closedWindowSession';
+import { getStagedPath, registerRestoredStagedPath } from '@/features/staging/stagingManager';
 import { MobileShell } from '@/mobile/MobileShell';
 import { useMobileStore } from '@/mobile/mobileStore';
+import { useDocumentStore } from '@/stores/documentStore';
 import { useLayoutStore } from '@/stores/layoutStore';
 import { useWindowStore, type Tab } from '@/stores/windowStore';
 
@@ -128,8 +132,9 @@ describe('外壳组件窗口标题联动', () => {
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-    setTitleMock.mockClear();
+    vi.clearAllMocks();
     useWindowStore.setState({ tabs: [], activeKey: null, transferringKeys: [], pendingCloseKeys: [] });
+    useDocumentStore.setState({ documents: new Map() });
     useLayoutStore.setState({ explorerVisible: false, outlineVisible: false, statusBarVisible: false });
     useMobileStore.setState({ page: 'home' });
     host = document.createElement('div');
@@ -167,7 +172,7 @@ describe('外壳组件窗口标题联动', () => {
 
   it('MobileShell 仅在编辑页显示当前文件名，返回首页时恢复应用标题', async () => {
     await act(async () => {
-      root?.render(<MobileShell />);
+      root?.render(<TooltipProvider><MobileShell /></TooltipProvider>);
     });
     expect(setTitleMock).toHaveBeenLastCalledWith('NoteBoard');
 
@@ -189,5 +194,51 @@ describe('外壳组件窗口标题联动', () => {
       useMobileStore.getState().setPage('editor');
     });
     expect(setTitleMock).toHaveBeenLastCalledWith('移动笔记.md - NoteBoard');
+  });
+
+  it('移动端新建文档选择不保存后回到首页，保留其他已打开的草稿', async () => {
+    const oldPath = 'C:\\staging\\20261203-110000-001-未命名.md';
+    const newPath = 'C:\\staging\\20261203-110001-001-未命名.md';
+    const newKey = 'untitled:markdown:mobile-close';
+    // 模拟启动恢复的草稿和本次新建文档的自动暂存记录。
+    const oldDraft = { ...makeTab(oldPath, '未命名.md'), path: null, isDirty: true, lazySource: oldPath };
+    registerRestoredStagedPath(oldPath, oldPath);
+    registerRestoredStagedPath(newKey, newPath);
+    useWindowStore.getState().addRestoredTabs([oldDraft]);
+
+    await act(async () => {
+      root?.render(<TooltipProvider><MobileShell /></TooltipProvider>);
+    });
+    await act(async () => {
+      useDocumentStore.getState().upsertFromPayload({
+        key: newKey, displayName: '未命名.md', dirPath: '', kind: 'markdown', language: 'markdown',
+        content: '新文档内容', encoding: 'utf8', eol: 'lf', size: 5, mtime: 0, readonly: false,
+      });
+      useWindowStore.getState().openTab({ ...makeTab(newKey, '未命名.md'), path: null, isDirty: true });
+    });
+    expect(useMobileStore.getState().page).toBe('editor');
+
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('button[aria-label="更多"]')?.click();
+    });
+    await act(async () => {
+      Array.from(host.querySelectorAll('button')).find((button) => button.textContent === '关闭文档')?.click();
+      // 操作面板先退出覆盖层，再异步发起关闭请求。
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const discard = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
+      .find((button) => button.textContent === '不保存');
+    expect(discard).toBeDefined();
+    await act(async () => discard?.click());
+
+    expect(useWindowStore.getState().tabs).toEqual([oldDraft]);
+    expect(useDocumentStore.getState().getDocument(newKey)).toBeUndefined();
+    expect(ipc.deleteStagedFile).toHaveBeenCalledExactlyOnceWith(newPath);
+    expect(getStagedPath(oldPath)).toBe(oldPath);
+    expect(useMobileStore.getState().page).toBe('home');
+    expect(useWindowStore.getState().activeKey).toBeNull();
+    expect(host.querySelector('.nb-m-editor-page')).toHaveProperty('style.display', 'none');
+    expect(loadRestoredTab).not.toHaveBeenCalled();
+    expect(setTitleMock).toHaveBeenLastCalledWith('NoteBoard');
   });
 });
