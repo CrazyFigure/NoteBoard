@@ -475,4 +475,177 @@ describe('图表源码选区、块级调高与全屏/分屏预览缩放', () => 
     });
     expect(host.textContent).toContain('160%');
   });
+
+  it('Mermaid 块切换编辑与预览保持高度一致，双向拖拽调高和双击复位均同步', async () => {
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+
+    const editor = new Editor({
+      extensions: createTestExtensions(),
+      content: {
+        type: 'doc',
+        content: [{ type: 'mermaidBlock', attrs: { code: 'graph TD\n  A[开始] --> B[结束]' } }],
+      },
+    });
+
+    await act(async () => {
+      root.render(<EditorContent editor={editor} />);
+    });
+
+    try {
+      const readPreviewBody = () => host.querySelector<HTMLDivElement>('.nb-diagram-container > div:nth-child(2)')!;
+      const previewBody = readPreviewBody();
+      vi.spyOn(previewBody, 'getBoundingClientRect').mockReturnValue({
+        top: 0,
+        bottom: 420,
+        left: 0,
+        right: 600,
+        width: 600,
+        height: 420,
+        x: 0,
+        y: 0,
+        toJSON: () => {},
+      } as DOMRect);
+
+      // 未手动调高时点击编辑，源码框按当前预览实测高度 420px 承接
+      const editBtn = host.querySelector<HTMLButtonElement>('button[aria-label="编辑图表源码"]')!;
+      await act(async () => editBtn.click());
+      const ta1 = host.querySelector<HTMLTextAreaElement>('textarea[data-nb-markdown-block-source]')!;
+      expect(ta1.style.height).toBe('420px');
+
+      // 取消回到预览，预览区仍保持自适应（空内联高度）
+      const cancelBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent === '取消')!;
+      await act(async () => cancelBtn.click());
+      expect(readPreviewBody().style.height).toBe('');
+
+      // 预览态拖拽底部手柄拉高到 520px，再进入编辑态应保持 520px
+      vi.spyOn(readPreviewBody(), 'getBoundingClientRect').mockReturnValue({
+        top: 0,
+        bottom: 420,
+        left: 0,
+        right: 600,
+        width: 600,
+        height: 420,
+        x: 0,
+        y: 0,
+        toJSON: () => {},
+      } as DOMRect);
+      const previewHandle = host.querySelector<HTMLDivElement>('[data-nb-block-resize-handle]')!;
+      await act(async () => {
+        previewHandle.dispatchEvent(new MouseEvent('pointerdown', { button: 0, clientY: 420, bubbles: true, cancelable: true }));
+      });
+      await act(async () => {
+        previewHandle.dispatchEvent(new MouseEvent('pointermove', { button: 0, clientY: 520, bubbles: true, cancelable: true }));
+        previewHandle.dispatchEvent(new MouseEvent('pointerup', { button: 0, clientY: 520, bubbles: true, cancelable: true }));
+      });
+      expect(readPreviewBody().style.height).toBe('520px');
+
+      await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="编辑图表源码"]')!.click());
+      expect(host.querySelector<HTMLTextAreaElement>('textarea[data-nb-markdown-block-source]')!.style.height).toBe('520px');
+
+      // 编辑态继续拖拽底部手柄到 600px，点击完成后预览区保持 600px
+      const editHandle = host.querySelector<HTMLDivElement>('[data-nb-block-resize-handle]')!;
+      await act(async () => {
+        editHandle.dispatchEvent(new MouseEvent('pointerdown', { button: 0, clientY: 520, bubbles: true, cancelable: true }));
+      });
+      await act(async () => {
+        editHandle.dispatchEvent(new MouseEvent('pointermove', { button: 0, clientY: 600, bubbles: true, cancelable: true }));
+        editHandle.dispatchEvent(new MouseEvent('pointerup', { button: 0, clientY: 600, bubbles: true, cancelable: true }));
+      });
+      expect(host.querySelector<HTMLTextAreaElement>('textarea[data-nb-markdown-block-source]')!.style.height).toBe('600px');
+
+      const doneBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent === '完成')!;
+      await act(async () => doneBtn.click());
+      expect(readPreviewBody().style.height).toBe('600px');
+
+      // 再次进入编辑态双击手柄复位，双方均恢复自适应
+      await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="编辑图表源码"]')!.click());
+      await act(async () => {
+        host.querySelector<HTMLDivElement>('[data-nb-block-resize-handle]')!.dispatchEvent(
+          new MouseEvent('dblclick', { button: 0, bubbles: true, cancelable: true }),
+        );
+      });
+      expect(host.querySelector<HTMLTextAreaElement>('textarea[data-nb-markdown-block-source]')!.style.height).toBe('');
+      await act(async () => Array.from(host.querySelectorAll('button')).find((b) => b.textContent === '完成')!.click());
+      expect(readPreviewBody().style.height).toBe('');
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  it('RawHtmlBlock 预览与编辑切换保持高度一致，拖动编辑态手柄不触发失焦提交', async () => {
+    const editor = new Editor({
+      extensions: createTestExtensions(),
+      content: {
+        type: 'doc',
+        content: [{ type: 'rawHtmlBlock', attrs: { raw: '<p>Hello</p>' } }],
+      },
+    });
+
+    await act(async () => {
+      root.render(<EditorContent editor={editor} />);
+    });
+
+    try {
+      const renderBox = host.querySelector<HTMLDivElement>('.nb-raw-html .nb-md-html-render')!;
+      vi.spyOn(renderBox, 'getBoundingClientRect').mockReturnValue({
+        top: 0,
+        bottom: 180,
+        left: 0,
+        right: 600,
+        width: 600,
+        height: 180,
+        x: 0,
+        y: 0,
+        toJSON: () => {},
+      } as DOMRect);
+
+      // 预览态拖拽调高到 260px
+      const previewHandle = host.querySelector<HTMLDivElement>('.nb-raw-html [data-nb-block-resize-handle]')!;
+      await act(async () => {
+        previewHandle.dispatchEvent(new MouseEvent('pointerdown', { button: 0, clientY: 180, bubbles: true, cancelable: true }));
+      });
+      await act(async () => {
+        previewHandle.dispatchEvent(new MouseEvent('pointermove', { button: 0, clientY: 260, bubbles: true, cancelable: true }));
+        previewHandle.dispatchEvent(new MouseEvent('pointerup', { button: 0, clientY: 260, bubbles: true, cancelable: true }));
+      });
+      expect(host.querySelector<HTMLDivElement>('.nb-raw-html .nb-md-html-render')!.style.height).toBe('260px');
+
+      // 进入编辑态：沿用 260px，且存在可拖动的编辑态手柄
+      const editBtn = host.querySelector<HTMLButtonElement>('button[aria-label="编辑 HTML 源码"]')!;
+      await act(async () => editBtn.click());
+      const ta = host.querySelector<HTMLTextAreaElement>('textarea.nb-raw-html-textarea')!;
+      expect(ta.style.height).toBe('260px');
+
+      const editHandle = host.querySelector<HTMLDivElement>('.nb-raw-html.is-editing [data-nb-block-resize-handle]')!;
+      expect(editHandle).not.toBeNull();
+      const handleMouseDown = new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true });
+      await act(async () => {
+        editHandle.dispatchEvent(handleMouseDown);
+      });
+      expect(handleMouseDown.defaultPrevented).toBe(true);
+
+      await act(async () => {
+        editHandle.dispatchEvent(new MouseEvent('pointerdown', { button: 0, clientY: 260, bubbles: true, cancelable: true }));
+      });
+      await act(async () => {
+        editHandle.dispatchEvent(new MouseEvent('pointermove', { button: 0, clientY: 320, bubbles: true, cancelable: true }));
+        editHandle.dispatchEvent(new MouseEvent('pointerup', { button: 0, clientY: 320, bubbles: true, cancelable: true }));
+      });
+      expect(host.querySelector('.nb-raw-html.is-editing')).not.toBeNull();
+      expect(ta.style.height).toBe('320px');
+
+      const doneBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent === '完成')!;
+      await act(async () => doneBtn.click());
+      expect(host.querySelector<HTMLDivElement>('.nb-raw-html .nb-md-html-render')!.style.height).toBe('320px');
+    } finally {
+      editor.destroy();
+    }
+  });
 });

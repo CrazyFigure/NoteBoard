@@ -10,7 +10,7 @@
 // 5. LRU 缓存 200 条
 // 6. 渲染失败显示原文 + 错误
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, type MouseEvent as ReactMouseEvent } from 'react';
 import { ReactNodeViewRenderer, NodeViewWrapper, type NodeViewProps } from '@tiptap/react';
 import 'katex/dist/katex.min.css';
 import { observe } from './viewportActivation';
@@ -121,6 +121,7 @@ function MathComponent({ node, editor, updateAttributes, selected }: NodeViewPro
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState('');
   const [inViewport, setInViewport] = useState(false);
+  const [editHeight, setEditHeight] = useState<number | undefined>(undefined);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const viewportRef = useRef<HTMLSpanElement>(null);
   const renderTokenRef = useRef(0);
@@ -207,6 +208,7 @@ function MathComponent({ node, editor, updateAttributes, selected }: NodeViewPro
           }}
           style={{
             width: '100%',
+            height: isBlock ? editHeight : undefined,
             minHeight: isBlock ? 80 : 32,
             padding: '4px 8px',
             fontFamily: 'var(--mono-font-family)',
@@ -216,6 +218,7 @@ function MathComponent({ node, editor, updateAttributes, selected }: NodeViewPro
             background: 'var(--editor-surface)',
             color: 'var(--editor-text)',
             resize: 'vertical',
+            boxSizing: 'border-box',
             outline: 'none',
             userSelect: 'text',
           }}
@@ -237,7 +240,14 @@ function MathComponent({ node, editor, updateAttributes, selected }: NodeViewPro
         background: selected ? 'var(--editor-selection-background)' : 'transparent',
       }}
       contentEditable={false}
-      onDoubleClick={() => {
+      onDoubleClick={(e: ReactMouseEvent<HTMLElement>) => {
+        // 块级公式内容较高时按预览实测高度承接，避免双击编辑时高度骤缩
+        if (isBlock) {
+          const measured = e.currentTarget.getBoundingClientRect().height;
+          setEditHeight(measured > 80 ? Math.min(600, Math.round(measured)) : undefined);
+        } else {
+          setEditHeight(undefined);
+        }
         setEditValue(latex);
         setEditing(true);
       }}

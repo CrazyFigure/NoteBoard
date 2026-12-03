@@ -16,7 +16,7 @@ import { buildExportFileName, type ChartImageSource } from '../export/chartExpor
 import { Tooltip } from '../../components/Tooltip';
 import { InfographicBlockCore } from './infographicCore';
 import { consumeBlockEditFocus } from './blockEditFocus';
-import { BlockHeightResizeHandle, stopAtomBlockControlEvent } from './BlockHeightResizeHandle';
+import { BlockHeightResizeHandle, stopAtomBlockControlEvent, useSyncedBlockHeight } from './BlockHeightResizeHandle';
 
 /** Infographic 交互微反馈样式注入（支持 Hover 与 Active 动效反馈） */
 const INFOGRAPHIC_STYLES = `
@@ -153,7 +153,14 @@ function InfographicComponent({ node, editor, updateAttributes, selected }: Node
   const [editValue, setEditValue] = useState('');
   const [showTemplateDropdown, setShowTemplateDropdown] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
-  const [customHeight, setCustomHeight] = useState<number | null>(null);
+  const {
+    customHeight,
+    editHeight,
+    editMinHeight,
+    textareaResize,
+    handleHeightChange,
+    syncHeightBeforeEdit,
+  } = useSyncedBlockHeight({ minHeight: 120, maxHeight: 1600, defaultEditMinHeight: 180 });
   // 关闭回调保持稳定引用，避免弹窗内 Esc 监听反复重绑
   const closeFullscreen = useCallback(() => setFullscreen(false), []);
 
@@ -182,6 +189,13 @@ function InfographicComponent({ node, editor, updateAttributes, selected }: Node
     setEditing(true);
     // 仅在节点首次挂载时消费一次性聚焦标记
   }, []);
+
+  // 进入编辑态前先同步预览区实测高度，确保切换瞬间不发生高度跳变
+  const openEditor = useCallback(() => {
+    syncHeightBeforeEdit(bodyRef.current);
+    setEditValue(code);
+    setEditing(true);
+  }, [code, syncHeightBeforeEdit]);
 
   // 解析当前代码
   const { data, error } = parseInfographicCode(code);
@@ -225,6 +239,8 @@ function InfographicComponent({ node, editor, updateAttributes, selected }: Node
             overflow: 'visible',
             boxShadow: '0 6px 16px rgba(0, 0, 0, 0.08)',
             position: 'relative',
+            display: 'flex',
+            flexDirection: 'column',
           }}
         >
           {/* 编辑态顶部工具栏 */}
@@ -233,9 +249,12 @@ function InfographicComponent({ node, editor, updateAttributes, selected }: Node
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              padding: '6px 12px',
+              padding: '4px 10px',
+              minHeight: 32,
               background: 'var(--editor-bg, #f8fafc)',
               borderBottom: '1px solid var(--editor-border, #e2e8f0)',
+              borderTopLeftRadius: 'calc(var(--radius-md, 8px) - 1px)',
+              borderTopRightRadius: 'calc(var(--radius-md, 8px) - 1px)',
               fontSize: 12,
               fontWeight: 500,
               color: 'var(--editor-text-muted, #64748b)',
@@ -348,19 +367,30 @@ function InfographicComponent({ node, editor, updateAttributes, selected }: Node
               }
             }}
             style={{
+              display: 'block',
               width: '100%',
-              minHeight: 180,
+              height: editHeight,
+              minHeight: editMinHeight,
               padding: '12px 14px',
               fontFamily: 'var(--mono-font-family, monospace)',
               fontSize: 'var(--mono-font-size, 13px)',
               border: 'none',
               background: 'transparent',
               color: 'var(--editor-text, #1e293b)',
-              resize: 'vertical',
+              resize: textareaResize,
+              boxSizing: 'border-box',
               outline: 'none',
               lineHeight: 1.5,
               userSelect: 'text',
             }}
+          />
+          <BlockHeightResizeHandle
+            targetRef={textareaRef}
+            height={customHeight}
+            onHeightChange={handleHeightChange}
+            minHeight={120}
+            maxHeight={1600}
+            label="调整信息图高度"
           />
         </div>
       </NodeViewWrapper>
@@ -392,6 +422,7 @@ function InfographicComponent({ node, editor, updateAttributes, selected }: Node
             alignItems: 'center',
             justifyContent: 'space-between',
             padding: '4px 10px',
+            minHeight: 32,
             borderBottom: '1px solid var(--editor-border, #e2e8f0)',
             background: 'var(--editor-bg, #f8fafc)',
             fontSize: 11,
@@ -422,10 +453,7 @@ function InfographicComponent({ node, editor, updateAttributes, selected }: Node
               <button
                 type="button"
                 className="nb-info-icon-btn"
-                onClick={() => {
-                  setEditValue(code);
-                  setEditing(true);
-                }}
+                onClick={openEditor}
                 aria-label="编辑信息图源码"
               >
                 <Edit2 size={12} />
@@ -460,10 +488,7 @@ function InfographicComponent({ node, editor, updateAttributes, selected }: Node
         {/* 内容展示区 */}
         <div
           ref={bodyRef}
-          onDoubleClick={() => {
-            setEditValue(code);
-            setEditing(true);
-          }}
+          onDoubleClick={openEditor}
           style={{
             padding: '14px',
             display: 'flex',
@@ -514,7 +539,7 @@ function InfographicComponent({ node, editor, updateAttributes, selected }: Node
         <BlockHeightResizeHandle
           targetRef={bodyRef}
           height={customHeight}
-          onHeightChange={setCustomHeight}
+          onHeightChange={handleHeightChange}
           minHeight={120}
           maxHeight={1600}
           label="调整信息图高度"

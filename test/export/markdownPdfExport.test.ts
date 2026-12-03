@@ -265,4 +265,148 @@ describe('exportMarkdownPdf 桌面直出与网页端打印容错', () => {
     });
     expect(document.getElementById('nb-pdf-root')).toBeNull();
   });
+
+  test('手动拉高的 Mermaid / PlantUML 图表导出 PDF 时清除固定高度与滚动条、恢复按页宽自适应', async () => {
+    vi.stubGlobal('__NB_TARGET_PLATFORM__', 'windows');
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke });
+    vi.stubGlobal('isTauri', true);
+
+    const editor = createFakeEditor(`
+      <div class="nb-diagram-container">
+        <div class="nb-diagram-topbar"><span>Mermaid</span><button type="button">编辑</button></div>
+        <div class="nb-diagram-body" style="padding: 16px; display: flex; overflow: auto; min-height: 80px; height: 620px;">
+          <div class="nb-diagram-inline-svg is-resized" style="width: 1300px; height: 588px; max-width: none; margin: auto;">
+            <svg width="100%" viewBox="0 0 1300 650" style="max-width: 1300px; width: 100%; height: 100%;"><rect width="1300" height="650" /></svg>
+          </div>
+        </div>
+        <div class="nb-block-resize-handle"></div>
+      </div>
+    `);
+
+    invoke.mockImplementation(async (command: string) => {
+      if (command === 'plugin:dialog|save') return 'C:\\demo\\diagram.pdf';
+      if (command === 'print_window_to_pdf') {
+        const printRoot = document.getElementById('nb-pdf-root')!;
+        expect(printRoot).not.toBeNull();
+        // 顶部操作栏与高度调整手柄已清理
+        expect(printRoot.querySelector('.nb-diagram-topbar')).toBeNull();
+        expect(printRoot.querySelector('.nb-block-resize-handle')).toBeNull();
+
+        const body = printRoot.querySelector<HTMLElement>('.nb-diagram-body')!;
+        expect(body.style.height).toBe('');
+        expect(body.style.overflow).toBe('');
+        expect(body.style.minHeight).toBe('');
+
+        const wrap = printRoot.querySelector<HTMLElement>('.nb-diagram-inline-svg')!;
+        expect(wrap.classList.contains('is-resized')).toBe(false);
+        expect(wrap.style.width).toBe('');
+        expect(wrap.style.height).toBe('');
+        expect(wrap.style.maxWidth).toBe('');
+        expect(wrap.style.margin).toBe('');
+
+        const svgEl = wrap.querySelector('svg')!;
+        expect(svgEl.getAttribute('width')).toBe('1300');
+        expect(svgEl.getAttribute('height')).toBe('650');
+        expect(svgEl.style.maxWidth).toBe('');
+        expect(svgEl.style.width).toBe('');
+        expect(svgEl.style.height).toBe('');
+
+        const styleText = document.getElementById('nb-pdf-print-style')?.textContent ?? '';
+        expect(styleText).toContain('::-webkit-scrollbar');
+        expect(styleText).toContain('max-width: 100%');
+        expect(styleText).toContain('max-height: 240mm');
+        return;
+      }
+      throw new Error(`意外命令：${command}`);
+    });
+
+    const { exportMarkdownPdf } = await import('../../src/features/export/markdownPdfExport');
+    const res = await exportMarkdownPdf(editor, { defaultPath: 'C:\\demo\\diagram.md' });
+    expect(res).toEqual({ path: 'C:\\demo\\diagram.pdf', fileName: 'diagram.pdf' });
+    // 原编辑器 DOM 的手动高度状态不受污染
+    const liveWrap = editor.view.dom.querySelector<HTMLElement>('.nb-diagram-inline-svg');
+    expect(liveWrap?.classList.contains('is-resized')).toBe(true);
+    expect(liveWrap?.style.width).toBe('1300px');
+  });
+
+  test('Infographic、代码块（展开/折叠）、HTML 块与宽屏内嵌思维导图导出 PDF 均自适应且无滚动条', async () => {
+    vi.stubGlobal('__NB_TARGET_PLATFORM__', 'windows');
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke });
+    vi.stubGlobal('isTauri', true);
+
+    const editor = createFakeEditor(`
+      <div class="nb-infographic-container">
+        <div class="nb-ig-topbar"><span>Infographic</span><button type="button">编辑</button></div>
+        <div class="nb-ig-body" style="height: 480px; min-height: 80px; overflow: auto;">
+          <div style="width: 100%; margin: auto 0;"><svg viewBox="0 0 800 300"></svg></div>
+        </div>
+        <div class="nb-block-resize-handle"></div>
+      </div>
+      <div class="nb-code-block">
+        <pre class="nb-code-open" style="height: 300px; overflow-x: auto; overflow-y: auto;"><code>const a = 1;</code></pre>
+        <pre class="nb-code-folded" style="display: none; height: 220px; overflow: auto;"><code>const b = 2;</code></pre>
+      </div>
+      <div class="nb-raw-html">
+        <div class="nb-md-html-render" style="height: 260px; overflow: auto;"><p>HTML内容</p></div>
+        <span class="nb-raw-html-toolbar"><button type="button">HTML</button></span>
+        <div class="nb-block-resize-handle is-overlay"></div>
+      </div>
+      <div class="nb-md-mindmap-container">
+        <div class="nb-md-mindmap-topbar"><span>导图</span><button type="button">全屏</button></div>
+        <div class="nb-md-mindmap-viewport" style="height: 450px;">
+          <div class="nb-mindmap-transform" style="transform: translate3d(300px, 150px, 0) scale(1);"></div>
+        </div>
+        <div class="nb-md-mindmap-resize-handle"></div>
+      </div>
+    `);
+
+    const sourceMindmapVp = editor.view.dom.querySelector<HTMLElement>('.nb-md-mindmap-viewport')!;
+    Object.defineProperty(sourceMindmapVp, 'clientWidth', { value: 1029, configurable: true });
+    Object.defineProperty(sourceMindmapVp, 'clientHeight', { value: 450, configurable: true });
+
+    invoke.mockImplementation(async (command: string) => {
+      if (command === 'plugin:dialog|save') return 'C:\\demo\\blocks.pdf';
+      if (command === 'print_window_to_pdf') {
+        const printRoot = document.getElementById('nb-pdf-root')!;
+
+        // 1. Infographic 清高去滚动条及内层 margin
+        const igBody = printRoot.querySelector<HTMLElement>('.nb-ig-body')!;
+        expect(igBody.style.height).toBe('');
+        expect(igBody.style.overflow).toBe('');
+        expect((igBody.firstElementChild as HTMLElement).style.margin).toBe('');
+
+        // 2. 代码块：展开态清高去滚动条，折叠态保留 display: none
+        const openPre = printRoot.querySelector<HTMLElement>('pre.nb-code-open')!;
+        expect(openPre.style.height).toBe('');
+        expect(openPre.style.overflowX).toBe('');
+        expect(openPre.style.overflowY).toBe('');
+        const foldedPre = printRoot.querySelector<HTMLElement>('pre.nb-code-folded')!;
+        expect(foldedPre.style.display).toBe('none');
+        expect(foldedPre.style.height).toBe('');
+
+        // 3. HTML 块：清高去滚动条且移除悬浮工具条与手柄
+        const htmlRender = printRoot.querySelector<HTMLElement>('.nb-md-html-render')!;
+        expect(htmlRender.style.height).toBe('');
+        expect(htmlRender.style.overflow).toBe('');
+        expect(printRoot.querySelector('.nb-raw-html-toolbar')).toBeNull();
+        expect(printRoot.querySelector('.nb-block-resize-handle')).toBeNull();
+
+        // 4. 宽屏内嵌思维导图按 686 / 1029 = 2/3 等比缩放
+        const cloneVp = printRoot.querySelector<HTMLElement>('.nb-md-mindmap-viewport')!;
+        expect(cloneVp.style.height).toBe('300px');
+        const transformLayer = cloneVp.querySelector<HTMLElement>('.nb-mindmap-transform')!;
+        const transform = transformLayer.style.transform;
+        expect(transform).toContain('translate3d(200px, 100px, 0)');
+        const scaleMatch = /scale\(([^)]+)\)/.exec(transform);
+        expect(scaleMatch).not.toBeNull();
+        expect(Number(scaleMatch![1])).toBeCloseTo(2 / 3, 3);
+        return;
+      }
+      throw new Error(`意外命令：${command}`);
+    });
+
+    const { exportMarkdownPdf } = await import('../../src/features/export/markdownPdfExport');
+    const res = await exportMarkdownPdf(editor, { defaultPath: 'C:\\demo\\blocks.md' });
+    expect(res).toEqual({ path: 'C:\\demo\\blocks.pdf', fileName: 'blocks.pdf' });
+  });
 });

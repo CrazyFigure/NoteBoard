@@ -37,6 +37,8 @@ const FONT_READY_TIMEOUT_MS = 3000;
 
 /** 屏幕上隐藏的打印容器宽度：A4 去掉左右页边距后的近似宽度，供图表等按宽度布局 */
 const SCREEN_LAYOUT_WIDTH = 688;
+/** 单页 A4 内嵌思维导图安全最大高度（px），避免整张导图被分页截断 */
+const PRINT_MINDMAP_MAX_HEIGHT = 880;
 
 const PRINT_STYLE_TEXT = `
 #${PRINT_ROOT_ID} {
@@ -49,6 +51,9 @@ const PRINT_STYLE_TEXT = `
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
 }
+#${PRINT_ROOT_ID} ::-webkit-scrollbar {
+  display: none !important;
+}
 #${PRINT_ROOT_ID} .ProseMirror {
   max-width: none !important;
   margin: 0 !important;
@@ -56,6 +61,77 @@ const PRINT_STYLE_TEXT = `
   min-height: 0 !important;
 }
 #${PRINT_ROOT_ID} .ProseMirror-selectednode { outline: none !important; }
+#${PRINT_ROOT_ID} .nb-diagram-container {
+  overflow: visible !important;
+  height: auto !important;
+}
+#${PRINT_ROOT_ID} .nb-diagram-container > div {
+  height: auto !important;
+  max-height: none !important;
+  min-height: 0 !important;
+  overflow: visible !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+#${PRINT_ROOT_ID} .nb-diagram-inline-svg,
+#${PRINT_ROOT_ID} .nb-diagram-inline-svg.is-resized {
+  display: block !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  height: auto !important;
+  margin: 0 !important;
+  flex-shrink: 1 !important;
+}
+#${PRINT_ROOT_ID} .nb-diagram-inline-svg svg,
+#${PRINT_ROOT_ID} .nb-diagram-inline-svg.is-resized svg {
+  display: block !important;
+  margin: 0 auto !important;
+  width: auto !important;
+  height: auto !important;
+  max-width: 100% !important;
+  max-height: 240mm !important;
+}
+#${PRINT_ROOT_ID} .nb-infographic-container {
+  overflow: visible !important;
+  height: auto !important;
+}
+#${PRINT_ROOT_ID} .nb-infographic-container > div {
+  height: auto !important;
+  max-height: none !important;
+  min-height: 0 !important;
+  overflow: visible !important;
+}
+#${PRINT_ROOT_ID} pre {
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+  white-space: pre-wrap !important;
+  overflow-wrap: anywhere !important;
+  word-break: break-word !important;
+}
+#${PRINT_ROOT_ID} .nb-md-html-render,
+#${PRINT_ROOT_ID} .nb-md-raw-block {
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+}
+#${PRINT_ROOT_ID} .tableWrapper {
+  overflow: visible !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  padding: 0 !important;
+}
+#${PRINT_ROOT_ID} .tableWrapper table {
+  max-width: 100% !important;
+}
+#${PRINT_ROOT_ID} .katex-display {
+  overflow: visible !important;
+}
+#${PRINT_ROOT_ID} img {
+  max-width: 100% !important;
+  height: auto !important;
+}
 #${PRINT_ROOT_ID} pre,
 #${PRINT_ROOT_ID} img,
 #${PRINT_ROOT_ID} tr,
@@ -286,6 +362,125 @@ function syncLiveState(source: HTMLElement, clone: HTMLElement): void {
       // 跨域污染的 canvas 无法导出像素，保留原节点
     }
   });
+
+  // 桌面宽屏下渲染的内嵌思维导图按 A4 打印宽度与单页高度等比缩放，避免左右裁切或内容偏出
+  fitMindmapsForPrint(source, clone);
+}
+
+/** 清除可滚动/调高块的内联高度与滚动限制，使打印布局自适应展开内容 */
+function clearOverflowAndHeight(el: HTMLElement, clearMinHeight = false): void {
+  el.style.removeProperty('height');
+  el.style.removeProperty('max-height');
+  if (clearMinHeight) el.style.removeProperty('min-height');
+  el.style.removeProperty('overflow');
+  el.style.removeProperty('overflow-x');
+  el.style.removeProperty('overflow-y');
+}
+
+/**
+ * 将桌面宽屏下缩放/平移好的内嵌思维导图按打印纸宽与单页高度等比适配：
+ * 缩放比例同步作用于 .nb-mindmap-transform 的平移/缩放与视口高度，保持内容居中完整。
+ */
+function fitMindmapsForPrint(source: HTMLElement, clone: HTMLElement): void {
+  const sourceViewports = source.querySelectorAll<HTMLElement>('.nb-md-mindmap-viewport');
+  const cloneViewports = clone.querySelectorAll<HTMLElement>('.nb-md-mindmap-viewport');
+  const targetW = SCREEN_LAYOUT_WIDTH - 2;
+
+  sourceViewports.forEach((sourceVp, index) => {
+    const cloneVp = cloneViewports[index];
+    if (!cloneVp) return;
+    const sourceW = sourceVp.clientWidth;
+    const sourceH = sourceVp.clientHeight;
+    if (sourceW <= 0 || sourceH <= 0) return;
+
+    const ratio = Math.min(1, targetW / sourceW, PRINT_MINDMAP_MAX_HEIGHT / sourceH);
+    if (ratio >= 1) return;
+
+    const transformLayer = cloneVp.querySelector<HTMLElement>('.nb-mindmap-transform');
+    if (transformLayer) {
+      const rawTransform = transformLayer.style.transform;
+      const match =
+        /translate3d\(\s*([^,]+?)px\s*,\s*([^,]+?)px\s*,\s*[^)]+\)\s*scale\(\s*([^)]+)\)/i.exec(rawTransform) ??
+        /translate\(\s*([^,]+?)px\s*,\s*([^,]+?)px\s*\)\s*scale\(\s*([^)]+)\)/i.exec(rawTransform);
+      if (match) {
+        const x = Number(match[1]);
+        const y = Number(match[2]);
+        const s = Number(match[3]);
+        if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(s) && s > 0) {
+          const offsetX = (targetW - sourceW * ratio) / 2;
+          const nextX = Math.round((x * ratio + offsetX) * 100) / 100;
+          const nextY = Math.round(y * ratio * 100) / 100;
+          const nextScale = Math.round(s * ratio * 10000) / 10000;
+          transformLayer.style.transform = `translate3d(${nextX}px, ${nextY}px, 0) scale(${nextScale})`;
+        }
+      }
+    }
+
+    cloneVp.style.height = `${Math.max(120, Math.round(sourceH * ratio))}px`;
+  });
+}
+
+/**
+ * 去掉屏幕端手动拉高、横向溢出的内联尺寸样式，并补全 SVG 固有宽高属性，
+ * 让图表、信息图、代码块、HTML 块在 PDF 中自动适配页面尺寸且不出现滚动条。
+ */
+function adaptResizableBlocksForPrint(clone: HTMLElement): void {
+  const positivePixelRe = /^\d+(?:\.\d+)?$/;
+
+  clone.querySelectorAll<HTMLElement>('.nb-diagram-container').forEach((container) => {
+    Array.from(container.children).forEach((child) => {
+      if (!(child instanceof HTMLElement)) return;
+      clearOverflowAndHeight(child, true);
+      child.style.alignItems = 'center';
+      child.style.justifyContent = 'center';
+    });
+
+    container.querySelectorAll<HTMLElement>('.nb-diagram-inline-svg').forEach((svgWrap) => {
+      svgWrap.classList.remove('is-resized');
+      svgWrap.style.removeProperty('width');
+      svgWrap.style.removeProperty('height');
+      svgWrap.style.removeProperty('max-width');
+      svgWrap.style.removeProperty('margin');
+
+      svgWrap.querySelectorAll<SVGElement>(':scope > svg').forEach((svgEl) => {
+        svgEl.style.removeProperty('width');
+        svgEl.style.removeProperty('height');
+        svgEl.style.removeProperty('max-width');
+        svgEl.style.removeProperty('max-height');
+
+        const wAttr = (svgEl.getAttribute('width') ?? '').trim();
+        const hAttr = (svgEl.getAttribute('height') ?? '').trim();
+        if (!positivePixelRe.test(wAttr) || !positivePixelRe.test(hAttr) || Number(wAttr) <= 0 || Number(hAttr) <= 0) {
+          const vbParts = (svgEl.getAttribute('viewBox') ?? '')
+            .trim()
+            .split(/[\s,]+/)
+            .filter(Boolean);
+          if (vbParts.length === 4) {
+            const vbW = Number(vbParts[2]);
+            const vbH = Number(vbParts[3]);
+            if (Number.isFinite(vbW) && Number.isFinite(vbH) && vbW > 0 && vbH > 0) {
+              svgEl.setAttribute('width', String(Math.round(vbW * 1000) / 1000));
+              svgEl.setAttribute('height', String(Math.round(vbH * 1000) / 1000));
+            }
+          }
+        }
+      });
+    });
+  });
+
+  clone.querySelectorAll<HTMLElement>('.nb-infographic-container').forEach((container) => {
+    Array.from(container.children).forEach((child) => {
+      if (!(child instanceof HTMLElement)) return;
+      clearOverflowAndHeight(child, true);
+      Array.from(child.children).forEach((inner) => {
+        if (inner instanceof HTMLElement) inner.style.removeProperty('margin');
+      });
+    });
+  });
+
+  clone.querySelectorAll<HTMLElement>('pre, .nb-md-html-render, .nb-md-raw-block').forEach((el) => {
+    clearOverflowAndHeight(el, false);
+  });
 }
 
 /** 去掉编辑态专属的按钮、拖拽柄、选区装饰等，使 PDF 只保留正文内容 */
@@ -304,7 +499,7 @@ function cleanupClone(clone: HTMLElement): void {
 
   clone
     .querySelectorAll(
-      'button, .nb-block-drag-handle, .nb-block-drop-indicator, .ProseMirror-gapcursor, input[type="file"], .nb-mindmap-history-bar, .nb-md-mindmap-resize-handle, .nb-block-resize-handle, [data-minimap], .nb-mindmap-node-toolbar, .nb-node-add-btn, .nb-mindmap-resize-handle',
+      'button, .nb-raw-html-toolbar, .nb-block-drag-handle, .nb-block-drop-indicator, .ProseMirror-gapcursor, input[type="file"], .nb-mindmap-history-bar, .nb-md-mindmap-resize-handle, .nb-block-resize-handle, [data-minimap], .nb-mindmap-node-toolbar, .nb-node-add-btn, .nb-mindmap-resize-handle',
     )
     .forEach((el) => el.remove());
   // 代码块头部只保留语言名称，去掉语言选择的下拉箭头
@@ -312,6 +507,9 @@ function cleanupClone(clone: HTMLElement): void {
 
   clone.querySelectorAll('[contenteditable]').forEach((el) => el.removeAttribute('contenteditable'));
   clone.querySelectorAll('.ProseMirror-selectednode').forEach((el) => el.classList.remove('ProseMirror-selectednode'));
+
+  // 清理手动调高与滚动限制，使导出 PDF 时各类块级内容按页面宽度自适应
+  adaptResizableBlocksForPrint(clone);
 
   // 懒加载图片在离屏容器中不会触发加载，改为立即加载
   clone.querySelectorAll('img').forEach((img) => img.setAttribute('loading', 'eager'));

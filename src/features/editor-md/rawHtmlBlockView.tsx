@@ -19,7 +19,7 @@ import { findMdDocKeyByEditor } from './editorInstances';
 import { handleRenderedHtmlLinkClick, isAbsoluteLocalPath, resolveRelativeDocPath } from './linkHandler';
 import { ISOLATED_BODY_CLASS, renderRawHtmlPreview } from './rawHtmlRender';
 import { formatShortcut } from '../../core/shortcuts';
-import { BLOCK_RESIZE_HANDLE_ATTR, BlockHeightResizeHandle } from './BlockHeightResizeHandle';
+import { BLOCK_RESIZE_HANDLE_ATTR, BlockHeightResizeHandle, useSyncedBlockHeight } from './BlockHeightResizeHandle';
 
 /** 可视化模式插入的空 HTML 块 */
 export function insertRawHtmlContent() {
@@ -133,7 +133,14 @@ export function RawHtmlBlockComponent({ node, editor, getPos, selected, updateAt
   // 新插入的空块直接进入编辑
   const [editing, setEditing] = useState(() => raw === '' && editor.isEditable);
   const [draft, setDraft] = useState('');
-  const [customHeight, setCustomHeight] = useState<number | null>(null);
+  const {
+    customHeight,
+    editHeight,
+    editMinHeight,
+    textareaResize,
+    handleHeightChange,
+    syncHeightBeforeEdit,
+  } = useSyncedBlockHeight({ minHeight: 60, maxHeight: 1600, defaultEditMinHeight: 80 });
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const contentRef = useRef<HTMLElement | null>(null);
   const setContentRef = (el: HTMLElement | null) => {
@@ -147,6 +154,7 @@ export function RawHtmlBlockComponent({ node, editor, getPos, selected, updateAt
 
   const startEditing = () => {
     if (!editor.isEditable) return;
+    syncHeightBeforeEdit(contentRef.current);
     setDraft(raw);
     setEditing(true);
   };
@@ -222,6 +230,12 @@ export function RawHtmlBlockComponent({ node, editor, getPos, selected, updateAt
           spellCheck={false}
           // 用户主动进入编辑，移动端聚焦守卫需放行
           data-nb-allow-autofocus=""
+          style={{
+            height: editHeight,
+            minHeight: editHeight !== undefined ? editMinHeight : undefined,
+            resize: textareaResize,
+            boxSizing: 'border-box',
+          }}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={commit}
           onKeyDown={(e) => {
@@ -234,6 +248,14 @@ export function RawHtmlBlockComponent({ node, editor, getPos, selected, updateAt
               finish(commit);
             }
           }}
+        />
+        <BlockHeightResizeHandle
+          targetRef={textareaRef}
+          height={customHeight}
+          onHeightChange={handleHeightChange}
+          minHeight={60}
+          maxHeight={1600}
+          label="调整 HTML 块高度"
         />
       </NodeViewWrapper>
     );
@@ -313,7 +335,7 @@ export function RawHtmlBlockComponent({ node, editor, getPos, selected, updateAt
         overlay
         targetRef={contentRef}
         height={customHeight}
-        onHeightChange={setCustomHeight}
+        onHeightChange={handleHeightChange}
         minHeight={60}
         maxHeight={1600}
         label="调整 HTML 块高度"

@@ -2,7 +2,7 @@
 // 供 Mermaid / PlantUML / Infographic / 代码块 / HTML 块共用，支持拖动调高、双击恢复自适应高度，
 // 并阻止 ProseMirror 拦截块内输入框、按钮子元素与调高手柄的交互事件。
 
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { Tooltip } from '../../components/Tooltip';
 import { IS_MOBILE_UI } from '../../core/platform';
 
@@ -15,6 +15,56 @@ const DEFAULT_MAX_HEIGHT = 1600;
 /** 钳制高度值到合法整数像素范围 */
 function clampBlockHeight(height: number, minHeight: number, maxHeight: number): number {
   return Math.max(minHeight, Math.min(maxHeight, Math.round(height)));
+}
+
+export interface SyncedBlockHeightOptions {
+  minHeight: number;
+  maxHeight: number;
+  defaultEditMinHeight: number;
+}
+
+/**
+ * 块级节点编辑态与预览态高度同步 Hook：
+ * - 用户通过手柄调整的高度在预览与编辑之间双向共享；
+ * - 未手动调高时，进入编辑态按当前预览实测高度承接（不低于编辑框默认最小高度），避免高度跳变；
+ * - 双击手柄复位时同时清空手动高度与临时承接高度，恢复默认自适应。
+ */
+export function useSyncedBlockHeight({
+  minHeight,
+  maxHeight,
+  defaultEditMinHeight,
+}: SyncedBlockHeightOptions) {
+  const [customHeight, setCustomHeight] = useState<number | null>(null);
+  const [editFallbackHeight, setEditFallbackHeight] = useState<number | null>(null);
+
+  const handleHeightChange = useCallback((next: number | null) => {
+    setCustomHeight(next);
+    if (next === null) {
+      setEditFallbackHeight(null);
+    }
+  }, []);
+
+  const syncHeightBeforeEdit = useCallback(
+    (previewEl: HTMLElement | null) => {
+      if (customHeight !== null) return;
+      const measured = previewEl?.getBoundingClientRect().height ?? 0;
+      if (measured > 0) {
+        setEditFallbackHeight(clampBlockHeight(Math.max(defaultEditMinHeight, measured), minHeight, maxHeight));
+      } else {
+        setEditFallbackHeight(null);
+      }
+    },
+    [customHeight, defaultEditMinHeight, minHeight, maxHeight],
+  );
+
+  return {
+    customHeight,
+    editHeight: customHeight ?? editFallbackHeight ?? undefined,
+    editMinHeight: customHeight !== null ? minHeight : defaultEditMinHeight,
+    textareaResize: (IS_MOBILE_UI ? 'vertical' : 'none') as 'vertical' | 'none',
+    handleHeightChange,
+    syncHeightBeforeEdit,
+  };
 }
 
 /**
