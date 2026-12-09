@@ -129,4 +129,10 @@ pnpm tauri build    # 构建安装包
 
 ## Star 走势
 
-[![Star 走势图](./assets/star-history.svg)](https://github.com/CrazyFigure/NoteBoard/stargazers)
+<a href="https://www.star-history.com/#CrazyFigure/NoteBoard&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=CrazyFigure/NoteBoard&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=CrazyFigure/NoteBoard&type=Date" />
+    <img alt="NoteBoard Star History Chart" src="https://api.star-history.com/svg?repos=CrazyFigure/NoteBoard&type=Date" />
+  </picture>
+</a>
