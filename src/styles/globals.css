@@ -3877,6 +3877,36 @@ button:not(:disabled) {
   color: #93c5fd;
 }
 
+/* 全局快捷键录制按钮（已设置且非录制中）：复用快捷键浅主题色外观并补齐 Hover / Active 交互反馈 */
+.nb-shortcut-recorder-set {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast), transform var(--transition-fast);
+}
+
+.nb-shortcut-recorder-set:hover {
+  background: rgba(var(--accent-strong-rgb), 0.14);
+  border-color: rgba(var(--accent-strong-rgb), 0.38);
+}
+
+.nb-shortcut-recorder-set:active {
+  background: rgba(var(--accent-strong-rgb), 0.20);
+  transform: scale(0.97);
+}
+
+/* 墨夜深色主题下的已设置态录制按钮悬停与按压反馈 */
+:root[data-theme="mo-ye"] .nb-shortcut-recorder-set:hover {
+  background: rgba(var(--accent-strong-rgb), 0.20);
+  border-color: rgba(var(--accent-strong-rgb), 0.48);
+}
+
+:root[data-theme="mo-ye"] .nb-shortcut-recorder-set:active {
+  background: rgba(var(--accent-strong-rgb), 0.28);
+  transform: scale(0.97);
+}
+
 /* 主操作按钮（强调色实心填充） */
 .nb-btn-primary {
   display: inline-flex;

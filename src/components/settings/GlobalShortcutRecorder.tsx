@@ -55,13 +55,15 @@ export function GlobalShortcutRecorder() {
   }, [recording]);
 
   const label = recording ? hint || '请按下组合键…' : shortcut ? formatAccelerator(shortcut) : '未设置';
+  // 已设置且非录制中时沿用快捷键浅主题色徽标样式，与快捷键一览其他条目统一
+  const isSet = Boolean(shortcut) && !recording;
 
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
       <Tooltip content={recording ? 'Esc 取消' : '点击录制'} side="top" sideOffset={4}>
         <button
           type="button"
-          className="nb-btn-secondary"
+          className={isSet ? 'nb-shortcut-kbd nb-shortcut-recorder-set' : 'nb-btn-secondary'}
           onClick={() => setRecording((v) => !v)}
           onBlur={() => setRecording(false)}
           style={{
@@ -69,7 +71,7 @@ export function GlobalShortcutRecorder() {
             padding: '2px 10px',
             fontSize: 11,
             fontFamily: 'var(--mono-font-family)',
-            color: recording ? 'var(--accent-strong)' : shortcut ? 'var(--editor-text-secondary)' : 'var(--editor-text-muted)',
+            color: isSet ? undefined : recording ? 'var(--accent-strong)' : 'var(--editor-text-muted)',
             borderColor: recording ? 'var(--accent-strong)' : undefined,
           }}
         >
