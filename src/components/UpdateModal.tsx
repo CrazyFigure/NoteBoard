@@ -1,98 +1,127 @@
-// NoteBoard 自动更新模态弹窗组件
-// 支持新版本展示、分版本可折叠的 Release Notes、下载进度条、代理与错误提示及一键安装
-// 桌面端为居中弹窗，移动端为底部面板（Android 应用内下载 APK 后调起系统安装器）
+// NoteBoard 更新中心弹窗
+// 顶部「更新中心」+ 待更新总数 + 更新全部；页签为 软件 / 组件 / 更新日志；底部为更新源与操作。
+// 桌面端为居中弹窗，移动端为底部面板；应用安装期间禁止关闭，组件更新在后台继续。
 
-import { useState, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import {
-  Download,
-  ExternalLink,
-  X,
-  RefreshCw,
-  CheckCircle2,
-  AlertCircle,
-  Sparkles,
-  ArrowRight,
-} from 'lucide-react';
+import { Download, ExternalLink, RefreshCw, Sparkles, X } from 'lucide-react';
 import { Tooltip } from './Tooltip';
-import { UpdateReleaseNotes } from './UpdateReleaseNotes';
-import type { UpdateCheckResult, UpdateDownloadProgress, UpdateReleaseNote } from '../core/ipc/types';
+import { AppUpdatePanel } from './update/AppUpdatePanel';
+import { ComponentUpdatePanel } from './update/ComponentUpdatePanel';
+import { ChangelogPanel } from './update/ChangelogPanel';
+import { UpdateChannelSelector } from './settings/UpdateChannelSelector';
+import { useUpdateStore } from '../stores/updateStore';
 import * as ipc from '../core/ipc/commands';
 import { IS_MOBILE_UI, IS_NATIVE_MOBILE, TARGET_PLATFORM } from '../core/platform';
 import { useBackDismiss } from '../mobile/components';
-import { resumeSnapshotTracking, saveCurrentWindowSnapshot } from '../features/session/closedWindowSession';
-import { flushDocument } from '../features/session/documentSession';
-import { hasUnsavedWork } from '../features/staging/stagingPolicy';
-import { RELEASE_CHANNELS, alternateUpdateChannel, useUpdateChannel } from '../core/releaseChannel';
-import { useWindowStore } from '../stores/windowStore';
+import { RELEASE_CHANNELS, useUpdateChannel } from '../core/releaseChannel';
+import { classifyBoardFont, classifyCoreFont, countPendingUpdates, isPendingFont } from '../features/updates/updateItems';
+import { canAutoInstallApp, canInstallApk, runAppUpdate, type AppInstallPhase } from '../features/updates/appUpdateInstall';
+import { createBatchInstallGuard } from '../features/updates/batchInstallGuard';
+import type { UpdateDownloadProgress } from '../core/ipc/types';
 import './update-modal.css';
+import './update/update-center.css';
+
+type UpdateTab = 'app' | 'components' | 'changelog';
 
 interface UpdateModalProps {
   isOpen: boolean;
   onClose: () => void;
-  result: UpdateCheckResult | null;
-  checkError?: string | null;
-  checking?: boolean;
-  onRecheck?: () => void;
 }
 
-// 格式化字节数
-function formatBytes(bytes?: number | null): string {
-  if (!bytes || !Number.isFinite(bytes) || bytes <= 0) {
-    return '未知大小';
-  }
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`;
-  }
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-// 发布时间格式化为 YYYY-MM-DD
-function formatDate(value?: string | null): string | null {
-  if (!value) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  const pad = (num: number) => String(num).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-export function UpdateModal({
-  isOpen,
-  onClose,
-  result,
-  checkError,
-  checking = false,
-  onRecheck,
-}: UpdateModalProps) {
-  const [phase, setPhase] = useState<'downloading' | 'installing' | null>(null);
+export function UpdateModal({ isOpen, onClose }: UpdateModalProps) {
+  const {
+    checking,
+    checkError,
+    updateResult,
+    pluginUpdates,
+    coreFont,
+    boardFont,
+    updatingKey,
+    batch,
+    checkForUpdates,
+    updateAllComponents,
+  } = useUpdateStore(useShallow((state) => ({
+    checking: state.checking,
+    checkError: state.checkError,
+    updateResult: state.updateResult,
+    pluginUpdates: state.pluginUpdates,
+    coreFont: state.coreFont,
+    boardFont: state.boardFont,
+    updatingKey: state.updatingKey,
+    batch: state.batch,
+    checkForUpdates: state.checkForUpdates,
+    updateAllComponents: state.updateAllComponents,
+  })));
+  // 应用安装阶段、下载进度与失败提示：单项更新与「更新全部」共用，关闭弹窗前需保留。
+  const [phase, setPhase] = useState<AppInstallPhase | null>(null);
   const [downloadProgress, setDownloadProgress] = useState<UpdateDownloadProgress | null>(null);
   const [installError, setInstallError] = useState<string | null>(null);
-  // 当前已保存的下载渠道，检测成功后随可用渠道自动切换。
+  // 批量更新后的提示：组件失败时暂缓会导致重启的应用安装。
+  const [batchNotice, setBatchNotice] = useState<string | null>(null);
+  const [tab, setTab] = useState<UpdateTab>('app');
+  // 用户手动选过页签后不再自动切换
+  const [userPickedTab, setUserPickedTab] = useState(false);
   const selectedChannel = useUpdateChannel();
-  const channel = result?.updateChannel ?? selectedChannel;
+  const channel = updateResult?.updateChannel ?? selectedChannel;
   const channelLabel = RELEASE_CHANNELS[channel].label;
+
+  const coreItem = classifyCoreFont(coreFont);
+  const boardItem = classifyBoardFont(boardFont);
+  const appUpdateAvailable = Boolean(updateResult?.updateAvailable);
+  const componentCount = pluginUpdates.length
+    + (isPendingFont(coreItem) ? 1 : 0)
+    + (isPendingFont(boardItem) ? 1 : 0);
+  const totalCount = countPendingUpdates({
+    appUpdateAvailable,
+    pluginUpdates,
+    coreFont: coreItem,
+    boardFont: boardItem,
+  });
+  const oneClickUpdate = canAutoInstallApp(updateResult, IS_NATIVE_MOBILE);
+  const apkUpdate = canInstallApk(updateResult, TARGET_PLATFORM);
+  const appAutoInstallable = appUpdateAvailable && (oneClickUpdate || apkUpdate);
+  // 缺少适用的签名包时使用 Release 页面，包括旧发行版和系统管理的安装。
+  const manualUpdate = appUpdateAvailable && !oneClickUpdate && !apkUpdate;
   const downloading = phase !== null;
-  const oneClickUpdate = Boolean(result?.canUpdateInPlace && !IS_NATIVE_MOBILE);
-  const canInstallApk = TARGET_PLATFORM === 'android' && Boolean(result?.installerDownloadUrl && result.installerAssetName);
+  // 任一任务在途时禁止换渠道、重新检查与重复点击；检查在途时同样不启动更新动作。
+  const busy = downloading || Boolean(updatingKey) || Boolean(batch);
+  // 批次后续软件安装的授权：任意关闭入口都会取消，重开弹窗也不会恢复被取消的批次
+  const guardRef = useRef(createBatchInstallGuard());
 
-  // 移动端返回键关闭弹窗（下载中不响应，避免中断进度展示）
-  useBackDismiss(IS_MOBILE_UI && isOpen && !downloading, onClose);
+  /** 统一关闭入口：取消当前批次后续的软件安装，组件仍在后台完成。 */
+  const handleClose = useCallback(() => {
+    guardRef.current.cancel();
+    onClose();
+  }, [onClose]);
 
-  // 桌面端 Esc 关闭弹窗（下载中不响应）
+  // 弹窗被外部关闭时同样取消批次后续安装
+  useEffect(() => {
+    if (!isOpen) guardRef.current.cancel();
+  }, [isOpen]);
+
+  // 应用有更新时默认停留在软件页；否则落到真正有待更新内容的组件页。
+  useEffect(() => {
+    if (userPickedTab) return;
+    setTab(appUpdateAvailable || componentCount === 0 ? 'app' : 'components');
+  }, [appUpdateAvailable, componentCount, userPickedTab]);
+
+  // 移动端返回键关闭弹窗（应用安装中不响应，避免中断进度展示）
+  useBackDismiss(IS_MOBILE_UI && isOpen && !downloading, handleClose);
+
+  // 桌面端 Esc 关闭弹窗（应用安装中不响应）
   useEffect(() => {
     if (!isOpen || downloading) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.stopPropagation();
-        onClose();
+        handleClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, downloading, onClose]);
+  }, [isOpen, downloading, handleClose]);
 
   // 确认并写入退出前快照时，拦住会穿透遮罩层的编辑器键盘操作。
   useEffect(() => {
@@ -111,6 +140,7 @@ export function UpdateModal({
       setPhase(null);
       setDownloadProgress(null);
       setInstallError(null);
+      setBatchNotice(null);
       return;
     }
 
@@ -131,85 +161,6 @@ export function UpdateModal({
     };
   }, [isOpen]);
 
-  // 计算下载进度百分比
-  const progressPercent = useMemo(() => {
-    if (downloadProgress?.percent !== undefined) {
-      return Math.min(100, Math.max(0, downloadProgress.percent));
-    }
-    if (downloadProgress && downloadProgress.totalBytes && downloadProgress.totalBytes > 0) {
-      return Math.min(
-        100,
-        Math.max(
-          0,
-          Math.round((downloadProgress.downloadedBytes / downloadProgress.totalBytes) * 100)
-        )
-      );
-    }
-    return 0;
-  }, [downloadProgress]);
-
-  // 分版本更新日志；兼容旧结构（仅有最新版正文）时合成单个版本条目
-  const releaseNotes = useMemo<UpdateReleaseNote[]>(() => {
-    if (!result) return [];
-    if (result.releaseNotes && result.releaseNotes.length > 0) return result.releaseNotes;
-    return [
-      {
-        version: result.latestVersion,
-        name: result.releaseName,
-        url: result.releaseUrl,
-        publishedAt: result.publishedAt,
-        body: result.releaseBody,
-      },
-    ];
-  }, [result]);
-
-  // 桌面先下载校验，临近重启再检查未保存内容并写会话；Android 使用系统安装流程。
-  const handleDownloadAndInstall = async () => {
-    if (!result || downloading) return;
-    let snapshotFrozen = false;
-    setPhase('downloading');
-    setDownloadProgress(null);
-    setInstallError(null);
-    try {
-      if (oneClickUpdate) {
-        const id = await ipc.stageDesktopUpdate(result.latestVersion, channel);
-        setPhase('installing');
-        const tabs = useWindowStore.getState().tabs;
-        // 等编辑器提交最新内容，避免防抖尚未同步的修改绕过关闭保护。
-        await Promise.all(tabs.map((tab) => flushDocument(tab.key, 'close')));
-        if (useWindowStore.getState().tabs.some((tab) => hasUnsavedWork(tab.key))) {
-          throw new Error('请先保存未保存的文档，再重试更新');
-        }
-        snapshotFrozen = true;
-        await saveCurrentWindowSnapshot();
-        await ipc.applyDesktopUpdate(id);
-        return;
-      }
-      if (!canInstallApk || !result.installerDownloadUrl || !result.installerAssetName) {
-        setPhase(null);
-        return;
-      }
-      await ipc.downloadAndInstallUpdate({
-        downloadUrl: result.installerDownloadUrl,
-        assetName: result.installerAssetName,
-        installerSize: result.installerSize,
-      });
-      // Android 安装器成功打开后恢复弹窗交互，退出时机由系统决定。
-      setPhase(null);
-      onClose();
-    } catch (err: unknown) {
-      // 应用继续运行时，恢复会话增量记录与重试入口。
-      if (snapshotFrozen) resumeSnapshotTracking();
-      const msg = err instanceof Error ? err.message : String(err);
-      setInstallError(
-        canInstallApk
-          ? `安装包下载或安装失败：${msg}。可点击「Release 页面」在浏览器中下载。`
-          : `更新未完成：${msg}`,
-      );
-      setPhase(null);
-    }
-  };
-
   // 在系统默认浏览器中打开外部链接
   const handleOpenUrl = (url: string) => {
     ipc.openExternalUrl(url).catch((err) => {
@@ -217,12 +168,58 @@ export function UpdateModal({
     });
   };
 
-  if (!isOpen) return null;
+  /** 执行应用更新；桌面端下载安装并重启，Android 调起系统安装器。 */
+  const handleAppInstall = async () => {
+    // 检查在途时不安装：避免使用尚未确认的结果
+    if (!updateResult || downloading || checking) return;
+    setInstallError(null);
+    setDownloadProgress(null);
+    setBatchNotice(null);
+    const outcome = await runAppUpdate({
+      result: updateResult,
+      channel,
+      mode: oneClickUpdate ? 'in-place' : 'apk',
+      onPhase: setPhase,
+    });
+    if (outcome.status === 'failed') {
+      setInstallError(outcome.message);
+      return;
+    }
+    if (outcome.status === 'done') {
+      // 桌面端由安装流程重启；Android 安装器成功打开后关闭弹窗，退出时机由系统决定。
+      setPhase(null);
+      if (!oneClickUpdate) onClose();
+    }
+  };
 
-  const showDetail = Boolean(result?.updateAvailable && !checkError && !checking);
-  // 缺少适用的签名包时使用 Release 页面，包括旧发行版和系统管理的安装。
-  const manualUpdate = showDetail && !oneClickUpdate && !canInstallApk;
-  const latestDate = formatDate(result?.publishedAt);
+  /** 更新全部：组件先更新，应用最后执行原有下载安装与重启保护。 */
+  const handleUpdateAll = async () => {
+    if (busy || checking) return;
+    setInstallError(null);
+    setBatchNotice(null);
+    const token = guardRef.current.arm();
+    const { failed } = await updateAllComponents();
+    // 批次期间弹窗被关闭过（或已被新批次取代）：组件继续在后台完成，但取消后续软件安装
+    if (!guardRef.current.isActive(token)) return;
+    if (failed > 0) {
+      // 组件失败时不执行会导致重启的应用安装，让用户先看到失败并重试。
+      setBatchNotice(`有 ${failed} 个组件更新失败，可在组件页重试；应用更新已暂缓`);
+      return;
+    }
+    if (!appAutoInstallable) return;
+    // 转入软件安装时切到软件页，让用户看到下载进度与失败提示
+    setUserPickedTab(true);
+    setTab('app');
+    await handleAppInstall();
+  };
+
+  const tabs = useMemo(() => ([
+    { id: 'app' as const, label: '软件', count: appUpdateAvailable ? 1 : 0 },
+    { id: 'components' as const, label: '组件', count: componentCount },
+    { id: 'changelog' as const, label: '更新日志', count: 0 },
+  ]), [appUpdateAvailable, componentCount]);
+
+  if (!isOpen) return null;
 
   return (
     <div
@@ -240,14 +237,15 @@ export function UpdateModal({
         background: 'rgba(0, 0, 0, 0.45)',
         // 下载进度和鼠标反馈只绘制弹窗本身，不重复虚化整窗背景。
       }}
-      onClick={downloading ? undefined : onClose}
+      onClick={downloading ? undefined : handleClose}
     >
       <div
         className="nb-update-dialog"
         role="dialog"
         aria-modal="true"
+        aria-label="更新中心"
         style={{
-          width: 540,
+          width: 640,
           maxWidth: '92vw',
           maxHeight: '85vh',
           background: 'var(--editor-bg)',
@@ -263,357 +261,172 @@ export function UpdateModal({
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* 顶部标题栏 */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '14px 18px',
-            borderBottom: '1px solid var(--editor-border)',
-            background: 'var(--editor-surface)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        {/* 顶部：标题、待更新总数、更新全部与关闭 */}
+        <div className="nb-uc-header">
+          <div className="nb-uc-title">
             <Sparkles size={18} color="var(--accent-strong)" />
-            <span style={{ fontWeight: 600, fontSize: 14 }}>
-              {checking
-                ? '检查更新'
-                : showDetail
-                ? '发现新版本 NoteBoard'
-                : '软件更新'}
-            </span>
+            <span>更新中心</span>
+            {totalCount > 0 && <span className="nb-uc-badge">{totalCount} 项待更新</span>}
           </div>
-          <Tooltip content="关闭" shortcut="Esc" side="bottom" sideOffset={4}>
+          <div className="nb-uc-header-actions">
+            {(componentCount > 0 || appAutoInstallable) && (
+              <Tooltip content="先更新组件，最后更新应用" side="bottom" sideOffset={4}>
+                <button
+                  type="button"
+                  className="nb-btn-primary"
+                  disabled={busy || checking}
+                  onClick={() => void handleUpdateAll()}
+                >
+                  <RefreshCw size={14} className={batch ? 'spin' : ''} style={batch ? { animation: 'spin 1s linear infinite' } : undefined} />
+                  <span>{batch ? '正在更新' : '更新全部'}</span>
+                </button>
+              </Tooltip>
+            )}
+            <Tooltip content="关闭" shortcut="Esc" side="bottom" sideOffset={4}>
+              <button
+                type="button"
+                className="nb-uc-close"
+                disabled={downloading}
+                onClick={handleClose}
+                aria-label="关闭更新中心"
+              >
+                <X size={16} />
+              </button>
+            </Tooltip>
+          </div>
+        </div>
+
+        {/* 批量更新进度：说明当前条目与整体位置 */}
+        {batch && (
+          <div className="nb-uc-batch">
+            <div className="nb-uc-batch-head">
+              <span>正在更新 {batch.current}</span>
+              <span>{batch.done} / {batch.total}</span>
+            </div>
+            <div className="nb-update-progress-track">
+              <div className="nb-update-progress-bar" style={{ width: `${Math.round((batch.done / Math.max(1, batch.total)) * 100)}%` }} />
+            </div>
+          </div>
+        )}
+        {batchNotice && (
+          <div className="nb-uc-notice" role="alert">{batchNotice}</div>
+        )}
+
+        {/* 页签 */}
+        <div className="nb-uc-tabs" role="tablist" aria-label="更新中心">
+          {tabs.map((item) => (
             <button
+              key={item.id}
               type="button"
-              disabled={downloading}
-              onClick={onClose}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                cursor: downloading ? 'not-allowed' : 'pointer',
-                color: 'var(--editor-text-muted)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                padding: 4,
-                borderRadius: 'var(--radius-sm)',
-                opacity: downloading ? 0.5 : 1,
-                transition: 'all var(--transition-fast)',
-              }}
-              onMouseEnter={(e) => {
-                if (!downloading) {
-                  e.currentTarget.style.background = 'var(--toolbar-hover)';
-                  e.currentTarget.style.color = 'var(--editor-text)';
-                  e.currentTarget.style.transform = 'scale(1.08)';
-                }
-              }}
-              onMouseLeave={(e) => {
-                if (!downloading) {
-                  e.currentTarget.style.background = 'transparent';
-                  e.currentTarget.style.color = 'var(--editor-text-muted)';
-                  e.currentTarget.style.transform = 'scale(1)';
-                }
-              }}
-              onMouseDown={(e) => {
-                if (!downloading) {
-                  e.currentTarget.style.background = 'var(--toolbar-active)';
-                  e.currentTarget.style.transform = 'scale(0.92)';
-                }
-              }}
-              onMouseUp={(e) => {
-                if (!downloading) {
-                  e.currentTarget.style.background = 'var(--toolbar-hover)';
-                  e.currentTarget.style.transform = 'scale(1.08)';
-                }
-              }}
-              aria-label="关闭更新弹窗"
+              role="tab"
+              aria-selected={tab === item.id}
+              className={`nb-uc-tab${tab === item.id ? ' is-active' : ''}`}
+              onClick={() => { setUserPickedTab(true); setTab(item.id); }}
             >
-              <X size={16} />
+              <span>{item.label}</span>
+              {item.count > 0 && <span className="nb-uc-tab-count">{item.count}</span>}
             </button>
-          </Tooltip>
+          ))}
         </div>
 
         {/* 主体内容 */}
-        <div
-          style={{
-            padding: '18px 20px',
-            overflowY: 'auto',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 14,
-          }}
-        >
-          {/* 1. 正在检查中 */}
-          {checking && (
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                padding: '30px 0',
-                gap: 12,
-              }}
-            >
-              <RefreshCw
-                size={28}
-                className="spin"
-                style={{ animation: 'spin 1s linear infinite' }}
-                color="var(--accent-strong)"
-              />
-              <span style={{ fontSize: 13, color: 'var(--editor-text-secondary)' }}>
-                正在检查最新版本，优先 {channelLabel}，不通时尝试 {RELEASE_CHANNELS[alternateUpdateChannel(channel)].label}
-              </span>
-            </div>
+        <div className="nb-uc-body">
+          {tab === 'app' && (
+            <AppUpdatePanel
+              phase={phase}
+              progress={downloadProgress}
+              installError={installError}
+              onOpenUrl={handleOpenUrl}
+            />
           )}
-
-          {/* 2. 检查失败提示 */}
-          {!checking && checkError && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: 10,
-                  padding: '12px 14px',
-                  background: 'rgba(239, 68, 68, 0.08)',
-                  border: '1px solid rgba(239, 68, 68, 0.25)',
-                  borderRadius: 'var(--radius-md)',
-                  color: 'var(--editor-text)',
-                  fontSize: 13,
-                  lineHeight: 1.6,
-                }}
-              >
-                <AlertCircle size={18} color="#ef4444" style={{ flexShrink: 0, marginTop: 2 }} />
-                <div style={{ whiteSpace: 'pre-wrap' }}>{checkError}</div>
-              </div>
-            </div>
-          )}
-
-          {/* 3. 已是最新版本 */}
-          {!checking && !checkError && result && !result.updateAvailable && (
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                textAlign: 'center',
-                padding: '24px 10px',
-                gap: 10,
-              }}
-            >
-              <CheckCircle2 size={36} color="#10b981" />
-              <div style={{ fontWeight: 600, fontSize: 15 }}>已是最新版本</div>
-              <div style={{ fontSize: 13, color: 'var(--editor-text-secondary)' }}>
-                NoteBoard 当前版本 (v{result.currentVersion}) 已经是最新版本，无需更新。
-              </div>
-            </div>
-          )}
-
-          {/* 4. 发现新版本详情 */}
-          {showDetail && result && (
-            <>
-              {/* 版本概览：当前版本 → 最新版本，跨多个版本时标注数量 */}
-              <div className="nb-update-hero">
-                <div className="nb-update-hero-versions">
-                  <div className="nb-update-hero-version">
-                    <span className="nb-update-hero-label">当前版本</span>
-                    <span className="nb-update-hero-value is-current">v{result.currentVersion}</span>
-                  </div>
-                  <ArrowRight size={16} className="nb-update-hero-arrow" />
-                  <div className="nb-update-hero-version">
-                    <span className="nb-update-hero-label">
-                      最新版本{latestDate ? ` · ${latestDate}` : ''}
-                    </span>
-                    <span className="nb-update-hero-value is-latest">v{result.latestVersion}</span>
-                  </div>
-                </div>
-                <div className="nb-update-hero-meta">
-                  {releaseNotes.length > 1 && (
-                    <span className="nb-update-chip">
-                      {result.releaseNotesTruncated ? `${releaseNotes.length}+` : releaseNotes.length} 个版本待更新
-                    </span>
-                  )}
-                  {manualUpdate ? (
-                    <span className="nb-update-hero-size">
-                      <span className="nb-update-hero-label">此版本可前往 Release 页面手动更新</span>
-                    </span>
-                  ) : (
-                    <span className="nb-update-hero-size">
-                      <span className="nb-update-hero-label">安装包 </span>
-                      {formatBytes(result.installerSize)}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {/* 分版本更新日志：单个版本默认展开，多个版本默认折叠 */}
-              <UpdateReleaseNotes
-                key={result.latestVersion}
-                notes={releaseNotes}
-                truncated={Boolean(result.releaseNotesTruncated)}
-                onOpenUrl={handleOpenUrl}
-              />
-
-              {/* 下载错误提示 */}
-              {installError && (
-                <div
-                  style={{
-                    padding: '8px 12px',
-                    background: 'rgba(239, 68, 68, 0.08)',
-                    border: '1px solid rgba(239, 68, 68, 0.25)',
-                    borderRadius: 'var(--radius-sm)',
-                    color: '#ef4444',
-                    fontSize: 12,
-                  }}
-                >
-                  {installError}
-                </div>
-              )}
-
-              {/* 下载进度条 */}
-              {downloading && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      fontSize: 12,
-                      color: 'var(--editor-text-muted)',
-                    }}
-                  >
-                    <span>{phase === 'installing' ? '正在安装更新，即将重启' : progressPercent >= 100 ? '下载完成，正在准备安装' : '正在下载安装包'}</span>
-                    <span>
-                      {phase === 'installing' ? null : downloadProgress
-                        ? `${formatBytes(downloadProgress.downloadedBytes)} / ${formatBytes(
-                            downloadProgress.totalBytes
-                          )} (${progressPercent}%)`
-                        : `${progressPercent}%`}
-                    </span>
-                  </div>
-                  <div className="nb-update-progress-track">
-                    <div className="nb-update-progress-bar" style={{ width: `${phase === 'installing' ? 100 : progressPercent}%` }} />
-                  </div>
-                </div>
-              )}
-            </>
-          )}
+          {tab === 'components' && <ComponentUpdatePanel locked={checking || downloading} />}
+          {tab === 'changelog' && <ChangelogPanel onOpenUrl={handleOpenUrl} />}
         </div>
 
-        {/* 底部操作按钮 */}
-        <div
-          className="nb-update-footer"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'flex-end',
-            gap: 10,
-            padding: '12px 18px',
-            borderTop: '1px solid var(--editor-border)',
-            background: 'var(--editor-surface)',
-          }}
-        >
-          {/* 取消 / 关闭 */}
-          <button
-            type="button"
-            className="nb-btn-secondary"
-            disabled={downloading}
-            onClick={onClose}
-            style={{
-              padding: '6px 14px',
-              fontSize: 12,
-              cursor: downloading ? 'not-allowed' : 'pointer',
-              opacity: downloading ? 0.5 : 1,
-            }}
-          >
-            {showDetail ? '稍后' : '关闭'}
-          </button>
-
-          {/* 手动更新由主按钮打开 Release 页面。 */}
-          {result?.releaseUrl && !manualUpdate && (
+        {/* 底部：更新源与操作 */}
+        <div className="nb-update-footer nb-uc-footer">
+          <div className="nb-uc-source">
+            <UpdateChannelSelector
+              label="更新源"
+              disabled={busy || checking}
+              onChanged={() => void checkForUpdates(false)}
+            />
+          </div>
+          <div className="nb-uc-footer-actions">
             <button
               type="button"
               className="nb-btn-secondary"
               disabled={downloading}
-              onClick={() => handleOpenUrl(result.releaseUrl)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '6px 14px',
-                fontSize: 12,
-                cursor: downloading ? 'not-allowed' : 'pointer',
-              }}
+              onClick={handleClose}
             >
-              <ExternalLink size={14} />
-              <span>Release 页面</span>
+              {appUpdateAvailable ? '稍后' : '关闭'}
             </button>
-          )}
 
-          {/* 两个渠道均失败时重新按所选渠道优先的顺序检测，成功前保留现有下载渠道。 */}
-          {checkError && onRecheck && (
-            <button
-              type="button"
-              className="nb-btn-primary"
-              onClick={onRecheck}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '6px 14px',
-                fontSize: 12,
-                fontWeight: 500,
-              }}
-            >
-              <RefreshCw size={14} />
-              <span>重试</span>
-            </button>
-          )}
+            {/* 重新检查：复用同一轮检查语义，任务在途时禁用 */}
+            <Tooltip content="按当前更新源重新检查应用与组件" side="top" sideOffset={4}>
+              <button
+                type="button"
+                className="nb-btn-secondary"
+                disabled={busy || checking}
+                onClick={() => void checkForUpdates(false)}
+              >
+                <RefreshCw size={14} className={checking ? 'spin' : ''} style={checking ? { animation: 'spin 1s linear infinite' } : undefined} />
+                <span>重新检查</span>
+              </button>
+            </Tooltip>
 
-          {/* 手动更新：前往当前渠道的 Release 页面下载。 */}
-          {manualUpdate && result?.releaseUrl && (
-            <button
-              type="button"
-              className="nb-btn-primary"
-              onClick={() => handleOpenUrl(result.releaseUrl)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '6px 16px',
-                fontSize: 12,
-                fontWeight: 500,
-              }}
-            >
-              <ExternalLink size={14} />
-              <span>前往 {channelLabel} 下载</span>
-            </button>
-          )}
+            {/* 应用检查失败时保留重试入口 */}
+            {checkError && (
+              <button
+                type="button"
+                className="nb-btn-primary"
+                disabled={busy || checking}
+                onClick={() => void checkForUpdates(false)}
+              >
+                <RefreshCw size={14} />
+                <span>重试</span>
+              </button>
+            )}
 
-          {/* 桌面单击后依次下载、安装并重启，Android 单击后进入系统安装器。 */}
-          {showDetail && (oneClickUpdate || canInstallApk) && (
-            <button
-              type="button"
-              className="nb-btn-primary"
-              disabled={downloading}
-              onClick={handleDownloadAndInstall}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '6px 16px',
-                fontSize: 12,
-                cursor: downloading ? 'not-allowed' : 'pointer',
-                fontWeight: 500,
-                opacity: downloading ? 0.7 : 1,
-              }}
-            >
-              <Download size={14} />
-              <span>{phase === 'installing' ? '正在安装' : downloading ? '正在下载' : oneClickUpdate ? '一键更新' : '下载并安装'}</span>
-            </button>
-          )}
+            {/* 手动更新由主按钮打开 Release 页面 */}
+            {updateResult?.releaseUrl && !manualUpdate && (
+              <button
+                type="button"
+                className="nb-btn-secondary"
+                disabled={downloading}
+                onClick={() => handleOpenUrl(updateResult.releaseUrl)}
+              >
+                <ExternalLink size={14} />
+                <span>Release 页面</span>
+              </button>
+            )}
+
+            {manualUpdate && updateResult?.releaseUrl && (
+              <button
+                type="button"
+                className="nb-btn-primary"
+                onClick={() => handleOpenUrl(updateResult.releaseUrl)}
+              >
+                <ExternalLink size={14} />
+                <span>前往 {channelLabel} 下载</span>
+              </button>
+            )}
+
+            {/* 桌面单击后依次下载、安装并重启，Android 单击后进入系统安装器 */}
+            {appAutoInstallable && (
+              <button
+                type="button"
+                className="nb-btn-primary"
+                disabled={busy || checking}
+                onClick={() => void handleAppInstall()}
+              >
+                <Download size={14} />
+                <span>
+                  {phase === 'installing' ? '正在安装' : downloading ? '正在下载' : oneClickUpdate ? '一键更新' : '下载并安装'}
+                </span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>

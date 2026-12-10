@@ -232,8 +232,8 @@ export function TitleBar() {
         {/* 拖拽空白区：常规模式双击最大化；极窄模式标签可能占满，保留最小拖拽区确保窗口始终可移动 */}
         <TitleBarDragRegion minWidth={compactMode ? 24 : 0} />
 
-        {/* 检测更新按钮（主动检测更新，有新版本时标上小红点） */}
-        {!IS_WEB && !compactMode && titleBarButtons.checkUpdate && <Tooltip content={hasUpdate ? '发现新版本 NoteBoard (点击查看)' : '检测更新'} side="bottom" sideOffset={6}>
+        {/* 更新中心入口：静默检测进行中也可点击，打开弹窗复用同一轮检查 */}
+        {!IS_WEB && !compactMode && titleBarButtons.checkUpdate && <Tooltip content={hasUpdate ? '有可用更新（点击查看）' : checkingUpdate ? '正在检查更新' : '更新中心'} side="bottom" sideOffset={6}>
           <button
             type="button"
             onClick={() => checkForUpdates(false)}
@@ -247,39 +247,31 @@ export function TitleBar() {
               border: 'none',
               background: 'transparent',
               color: hasUpdate ? 'var(--accent-strong)' : 'var(--editor-text-secondary)',
-              cursor: checkingUpdate ? 'not-allowed' : 'pointer',
+              cursor: 'pointer',
               flexShrink: 0,
               transition: 'all var(--transition-fast)',
             }}
             onMouseEnter={(e) => {
-              if (!checkingUpdate) {
-                e.currentTarget.style.background = 'var(--toolbar-hover)';
-                e.currentTarget.style.color = 'var(--editor-text)';
-                e.currentTarget.style.transform = 'scale(1.05)';
-              }
+              e.currentTarget.style.background = 'var(--toolbar-hover)';
+              e.currentTarget.style.color = 'var(--editor-text)';
+              e.currentTarget.style.transform = 'scale(1.05)';
             }}
             onMouseLeave={(e) => {
-              if (!checkingUpdate) {
-                e.currentTarget.style.background = 'transparent';
-                e.currentTarget.style.color = hasUpdate
-                  ? 'var(--accent-strong)'
-                  : 'var(--editor-text-secondary)';
-                e.currentTarget.style.transform = 'scale(1)';
-              }
+              e.currentTarget.style.background = 'transparent';
+              e.currentTarget.style.color = hasUpdate
+                ? 'var(--accent-strong)'
+                : 'var(--editor-text-secondary)';
+              e.currentTarget.style.transform = 'scale(1)';
             }}
             onMouseDown={(e) => {
-              if (!checkingUpdate) {
-                e.currentTarget.style.background = 'var(--toolbar-active)';
-                e.currentTarget.style.transform = 'scale(0.92)';
-              }
+              e.currentTarget.style.background = 'var(--toolbar-active)';
+              e.currentTarget.style.transform = 'scale(0.92)';
             }}
             onMouseUp={(e) => {
-              if (!checkingUpdate) {
-                e.currentTarget.style.background = 'var(--toolbar-hover)';
-                e.currentTarget.style.transform = 'scale(1.05)';
-              }
+              e.currentTarget.style.background = 'var(--toolbar-hover)';
+              e.currentTarget.style.transform = 'scale(1.05)';
             }}
-            aria-label="检测更新"
+            aria-label="打开更新中心"
           >
             <RefreshCw
               size={14}

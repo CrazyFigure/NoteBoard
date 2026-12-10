@@ -153,18 +153,126 @@ let mockBoardFontPackReady = new URLSearchParams(location.search).get('mockBoard
 const mockBoardFontPackStatus = async () => {
   const manifest = (await import('../../src-tauri/src/board_font_pack.json')).default;
   const total = manifest.files.reduce((sum, file) => sum + file.size, 0);
+  const mode = mockUpdateMode();
+  // 更新中心演示：目标版本缺失但本机仍有旧版本时列为可更新。
+  const installedVersion = mockBoardFontPackReady
+    ? manifest.version
+    : (mode && mode !== 'none' ? '0.9.0' : undefined);
   return {
-    id: 'board', version: manifest.version, state: mockBoardFontPackReady ? 'ready' : 'missing', family: manifest.family,
+    id: 'board', version: manifest.version, ...(installedVersion ? { installedVersion } : {}),
+    state: mockBoardFontPackReady ? 'ready' : 'missing', family: manifest.family,
     installedSizeBytes: total, downloadSizeBytes: total, baseDir: MOCK_BOARD_FONT_PACK_DIR,
     faces: mockBoardFontPackReady ? manifest.files.map((file) => ({ file: file.name, unicodeRange: file.unicodeRange })) : [],
   };
 };
 
-/** 更新样例模式：URL 参数 mockUpdate=1（多个版本）/ single（单个版本），未设置时为 null */
-function mockUpdateMode(): 'multi' | 'single' | null {
+/** 更新样例模式：URL 参数 mockUpdate=1（多个版本）/ single（单个版本）/ none（全部最新），未设置时为 null */
+function mockUpdateMode(): 'multi' | 'single' | 'none' | null {
   const value = new URLSearchParams(window.location.search).get('mockUpdate');
   if (!value) return null;
-  return value === 'single' ? 'single' : 'multi';
+  if (value === 'single') return 'single';
+  return value === 'none' ? 'none' : 'multi';
+}
+
+// ── 更新中心演示 fixture（仅 mockUpdate 参数存在时启用）──
+
+/** 演示用官方插件清单；minAppVersion 保持低于当前应用版本，避免被判为不兼容。 */
+function mockPluginManifest(id: string, version: string) {
+  return {
+    id,
+    name: { pdf: 'PDF 查看', epub: 'EPUB 阅读', word: 'Word 查看' }[id] ?? id,
+    description: '',
+    version,
+    apiVersion: 1,
+    minAppVersion: '0.5.8',
+    codeSha256: '',
+    changelog: `演示：${id} v${version} 的更新说明`,
+    licenses: '',
+  };
+}
+
+/** 官方目录中的最新版本。 */
+const MOCK_PLUGIN_LATEST: Record<string, string> = { pdf: '1.2.0', epub: '1.0.0', word: '1.1.0' };
+
+/** 已安装插件演示状态：可更新、损坏可修复、已最新各一项；none 模式全部最新。 */
+function createMockPluginState(mode: 'multi' | 'single' | 'none') {
+  const state = new Map<string, { version: string; enabled: boolean; invalid: boolean }>();
+  if (mode === 'none') {
+    state.set('pdf', { version: '1.2.0', enabled: true, invalid: false });
+    state.set('word', { version: '1.1.0', enabled: false, invalid: false });
+    return state;
+  }
+  state.set('pdf', { version: '1.0.0', enabled: true, invalid: false });
+  state.set('epub', { version: '1.0.0', enabled: false, invalid: true });
+  state.set('word', { version: '1.1.0', enabled: false, invalid: false });
+  return state;
+}
+
+const mockPluginState = createMockPluginState(mockUpdateMode() ?? 'multi');
+
+/** 更新中心演示用插件命令：列表 / 目录 / 安装（升级与修复）/ 开关 / 卸载。 */
+function mockPluginCommandForCenter(args: Record<string, unknown>): unknown {
+  const operation = String(args.operation);
+  const id = String(args.id ?? '');
+  if (operation === 'list') {
+    return [...mockPluginState.entries()].map(([pluginId, item]) => ({
+      manifest: mockPluginManifest(pluginId, item.version),
+      enabled: item.enabled,
+      ...(item.invalid ? { invalid: true, error: '插件文件缺失或大小已改变' } : {}),
+    }));
+  }
+  if (operation === 'catalog') {
+    return {
+      schemaVersion: 1,
+      plugins: [...mockPluginState.keys()].map((pluginId) => ({
+        ...mockPluginManifest(pluginId, MOCK_PLUGIN_LATEST[pluginId] ?? '1.0.0'),
+        url: `https://github.com/CrazyFigure/NoteBoard/releases/download/plugins/${pluginId}-${MOCK_PLUGIN_LATEST[pluginId] ?? '1.0.0'}.nbplugin`,
+        sha256: '',
+        size: 1024,
+      })),
+    };
+  }
+  if (operation === 'install') {
+    const item = mockPluginState.get(id);
+    if (!item) throw new Error('未知插件');
+    // 模拟网络耗时，便于观察进行中状态；安装后保留原启用开关。
+    return new Promise((resolve) => setTimeout(() => {
+      item.version = MOCK_PLUGIN_LATEST[id] ?? item.version;
+      item.invalid = false;
+      resolve(null);
+    }, 900));
+  }
+  if (operation === 'toggle') {
+    const item = mockPluginState.get(id);
+    if (item) item.enabled = args.enabled === true;
+    return null;
+  }
+  if (operation === 'remove') {
+    mockPluginState.delete(id);
+    return null;
+  }
+  throw new Error('请先安装并启用插件');
+}
+
+/** 演示用核心字体包：目标版本缺失但本机仍有旧版本；下载后变为 ready。 */
+let mockCoreFontReady = false;
+
+function mockCoreFontPackStatus() {
+  const mode = mockUpdateMode();
+  const version = mode ? '1.0.0' : '0';
+  const ready = mode ? (mode === 'none' || mockCoreFontReady) : mockFontPackState === 'ready';
+  // 旧版本存在时更新中心列为可更新；从未安装时只提供下载安装。
+  const installedVersion = ready ? version : (mode && mode !== 'none' ? '0.9.0' : undefined);
+  return {
+    id: mode ? 'core' : 'mock',
+    version,
+    ...(installedVersion ? { installedVersion } : {}),
+    state: ready ? 'ready' : 'missing',
+    installedSizeBytes: 0,
+    downloadSizeBytes: 19 * 1024 * 1024,
+    downloadUrl: '',
+    faces: [],
+  };
 }
 
 /** 更新检查样例：格式与真实 Release 正文一致（新增 / 修复 / 优化小节） */
@@ -198,6 +306,9 @@ function mockUpdateResult() {
     releaseBody: releaseNotes[0].body,
     releaseNotes,
     releaseNotesTruncated: false,
+    // 演示应用可自动安装，便于在更新中心验证「更新全部」的组件先行、应用最后
+    canUpdateInPlace: true,
+    updateChannel: 'github' as const,
   };
 }
 
@@ -500,8 +611,11 @@ export function installTauriMock(): void {
   mockIPC((cmd, rawArgs) => {
     const args = (rawArgs ?? {}) as Record<string, unknown>;
     switch (cmd) {
-      // 插件调试采用真实构建模块，模拟的仅为安装存储与本机文件选择。
-      case 'plugin_command': return import('./pluginMock').then((m)=>m.mockPluginCommand(args));
+      // 插件调试采用真实构建模块，模拟的仅为安装存储与本机文件选择；
+      // 带 mockUpdate 参数时改用更新中心演示 fixture（多项更新 / 成功 / 无更新）。
+      case 'plugin_command':
+        if (mockUpdateMode()) return mockPluginCommandForCenter(args);
+        return import('./pluginMock').then((m)=>m.mockPluginCommand(args));
       case 'read_preview_file': return fetch(`/test-results/plugin-fixtures/${nameOf(String(args.path))}`).then((r)=>{if(!r.ok)throw new Error('请先准备插件查看测试文件');return r.arrayBuffer();});
       case 'read_pdf_file_range': {
         // 模拟 PDF 分块读取：拉取测试目录中的样例 PDF 并按请求的字节区间切片返回。
@@ -570,12 +684,13 @@ export function installTauriMock(): void {
         return false;
       case 'get_font_pack_status':
       case 'refresh_font_pack_status':
-        return { id: 'mock', version: '0', state: mockFontPackState, installedSizeBytes: 0, downloadSizeBytes: 0, downloadUrl: '', faces: [] };
+        return mockCoreFontPackStatus();
       case 'remove_font_pack':
       case 'download_font_pack':
-        // 字体包卸载与下载只切换样例状态，供设置页验证按钮与确认流程。
+        // 字体包卸载与下载只切换样例状态，供设置页与更新中心验证按钮与确认流程。
         mockFontPackState = cmd === 'remove_font_pack' ? 'missing' : 'ready';
-        return { id: 'mock', version: '0', state: mockFontPackState, installedSizeBytes: 0, downloadSizeBytes: 0, downloadUrl: '', faces: [] };
+        mockCoreFontReady = cmd === 'download_font_pack';
+        return new Promise((resolve) => setTimeout(() => resolve(mockCoreFontPackStatus()), 600));
       case 'get_board_font_pack_status':
         return mockBoardFontPackStatus();
       case 'download_board_font_pack':
@@ -583,10 +698,25 @@ export function installTauriMock(): void {
         // 只切换样例状态；下载延迟片刻，便于观察按钮进行中状态
         mockBoardFontPackReady = cmd === 'download_board_font_pack';
         return new Promise((resolve) => setTimeout(resolve, 600)).then(mockBoardFontPackStatus);
-      case 'check_for_updates':
-        // URL 带 mockUpdate=1 时返回跨多个版本的更新样例（mockUpdate=single 为单个版本），否则模拟离线
-        if (mockUpdateMode()) return mockUpdateResult();
+      case 'check_for_updates': {
+        // URL 带 mockUpdate=1 时返回跨多个版本的更新样例（single 为单个版本，none 为全部最新），否则模拟离线
+        const mode = mockUpdateMode();
+        if (mode === 'none') {
+          return {
+            currentVersion: '0.9.7', latestVersion: '0.9.7', updateAvailable: false,
+            releaseUrl: 'https://github.com/CrazyFigure/NoteBoard/releases', releaseNotes: [],
+            canUpdateInPlace: true, updateChannel: 'github',
+          };
+        }
+        if (mode) return mockUpdateResult();
         throw new Error('mock：离线');
+      }
+      // 更新中心演示：桌面更新包先模拟下载校验耗时，再由应用更新收尾。
+      case 'stage_desktop_update':
+        return new Promise((resolve) => setTimeout(() => resolve('mock-update-id'), 800));
+      case 'apply_desktop_update':
+      case 'download_and_install_update':
+        return null;
       case 'get_default_staging_directory':
       case 'ensure_staging_directory':
         return `${WORKSPACE}/../staging`;

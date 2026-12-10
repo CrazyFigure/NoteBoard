@@ -373,8 +373,12 @@ pub struct FontPackFace {
 #[serde(rename_all = "camelCase")]
 pub struct FontPackStatus {
     pub id: String,
+    /// 当前程序内置清单对应的目标版本。
     pub version: String,
-    /// missing=从未安装；ready=文件完整；invalid=目录存在但文件缺失或校验失败。
+    /// 当前版本或已安装的较旧版本，仅用于更新中心显示。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub installed_version: Option<String>,
+    /// missing=目标版本缺失；verifying=校验中；ready=文件完整；invalid=文件缺失或校验失败。
     pub state: String,
     pub installed_size_bytes: u64,
     pub download_size_bytes: u64,

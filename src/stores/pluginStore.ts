@@ -18,7 +18,21 @@ interface PluginStore {
   /** 检查插件目录更新；silent 为 true 时失败不展示错误（进入页面自动检查） */
   check: (silent?: boolean) => Promise<void>;
   act: (operation: 'install' | 'toggle' | 'remove', id: PluginId, enabled?: boolean) => Promise<void>;
+  /**
+   * 更新中心使用：一次返回已安装列表与官方目录，成功时同步写入 Store，失败时抛出。
+   * 同一时刻只发一次请求，避免更新中心与设置页重复拉取目录。
+   */
+  snapshot: () => Promise<{ installed: InstalledPlugin[]; catalog: CatalogPlugin[] }>;
+  /**
+   * 更新中心单项与批量共用：安装（升级或修复）指定插件并返回结果。
+   * 启用状态由后端按原开关保留，这里不额外切换；失败信息由调用方独立记录。
+   */
+  installForUpdate: (id: PluginId) => Promise<{ ok: boolean; error: string | null }>;
 }
+
+// 更新中心与设置页共用的目录快照请求；并发调用复用同一个 Promise，结束后清空以便重新检查。
+let snapshotRequest: Promise<{ installed: InstalledPlugin[]; catalog: CatalogPlugin[] }> | null = null;
+
 
 export const usePluginStore = create<PluginStore>((set, get) => ({
   installed: [], progress: null, catalog: [], initialized: false, busy: '', error: null,
@@ -43,6 +57,32 @@ export const usePluginStore = create<PluginStore>((set, get) => ({
       await emit('nb://plugins-changed');
     } catch (error) { set({ error: String(error) }); }
     finally { set({ busy: '', progress: null }); }
+  },
+  snapshot: () => {
+    if (snapshotRequest) return snapshotRequest;
+    snapshotRequest = (async () => {
+      // 目录请求由原生端按已保存渠道读取，调用方必须在渠道回退落盘之后再发起。
+      const [installed, catalog] = await Promise.all([listPlugins(), fetchPluginCatalog()]);
+      set({ installed, catalog: catalog.plugins, initialized: true });
+      return { installed, catalog: catalog.plugins };
+    })().finally(() => { snapshotRequest = null; });
+    return snapshotRequest;
+  },
+  installForUpdate: async (id) => {
+    // 重复点击保护：已有插件操作在途时不并发写盘，直接把原因交给调用方展示。
+    if (get().busy) return { ok: false, error: '已有插件操作进行中，请稍后重试' };
+    set({ busy: `install:${id}`, progress: { id, percent: null } });
+    try {
+      await pluginCommand('install', id);
+      await get().refresh();
+      await emit('nb://plugins-changed');
+      return { ok: true, error: null };
+    } catch (error) {
+      // 失败不写入全局 error：更新中心按条目独立展示，避免覆盖设置页的提示。
+      return { ok: false, error: String(error) };
+    } finally {
+      set({ busy: '', progress: null });
+    }
   },
 }));
 

@@ -17,6 +17,7 @@ use super::commands::{
     build_direct_http_client, build_update_http_client, download_installer_with_fallback,
     update_cache_dir,
 };
+use super::stable_version;
 use crate::{
     release_channel::{ReleaseChannel, GITHUB_DOWNLOAD_BASE},
     state::AppState,
@@ -90,18 +91,6 @@ impl PackageKind {
         };
         Some(name)
     }
-}
-
-/// 只允许正式版本号进入路径，排除预发布、目录片段以及前导零等非规范形式。
-fn stable_version(version: &str) -> Option<[u64; 3]> {
-    let mut parts = version.split('.');
-    let mut next = || {
-        let value = parts.next()?;
-        let number = value.parse::<u64>().ok()?;
-        (number.to_string() == value).then_some(number)
-    };
-    let version = [next()?, next()?, next()?];
-    parts.next().is_none().then_some(version)
 }
 
 fn signing_key() -> Result<PublicKey, String> {

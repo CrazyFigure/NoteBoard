@@ -1,0 +1,501 @@
+/* 更新中心：顶部标题与更新全部、页签、组件条目、批量进度与底部更新源。
+   只使用现有主题变量，兼容深浅主题、窄窗口与移动端底部面板。 */
+
+.nb-uc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--editor-border);
+  background: var(--editor-surface);
+}
+
+.nb-uc-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.nb-uc-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-strong) 12%, transparent);
+  color: var(--accent-strong);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.nb-uc-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.nb-uc-close {
+  display: flex;
+  align-items: center;
+  padding: 4px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--editor-text-muted);
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast), transform var(--transition-fast);
+}
+
+.nb-uc-close:hover:not(:disabled) {
+  background: var(--toolbar-hover);
+  color: var(--editor-text);
+}
+
+.nb-uc-close:active:not(:disabled) {
+  background: var(--toolbar-active);
+  transform: scale(0.92);
+}
+
+.nb-uc-close:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ── 批量进度与提示 ── */
+
+.nb-uc-batch {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 18px 0;
+}
+
+.nb-uc-batch-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--editor-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.nb-uc-notice {
+  margin: 10px 18px 0;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--error-500) 35%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--error-500) 8%, transparent);
+  color: var(--editor-text);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* ── 页签 ── */
+
+.nb-uc-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 18px 0;
+  border-bottom: 1px solid var(--editor-border);
+  overflow-x: auto;
+}
+
+.nb-uc-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 4px 4px 0 0;
+  background: transparent;
+  color: var(--editor-text-muted);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--transition-fast), background var(--transition-fast);
+}
+
+.nb-uc-tab:hover {
+  color: var(--editor-text);
+  background: var(--toolbar-hover);
+}
+
+.nb-uc-tab:active {
+  background: var(--toolbar-active);
+}
+
+.nb-uc-tab.is-active {
+  border-bottom-color: var(--accent-strong);
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+.nb-uc-tab-count {
+  display: inline-flex;
+  align-items: center;
+  min-width: 18px;
+  justify-content: center;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-strong) 12%, transparent);
+  color: var(--accent-strong);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 主体 ── */
+
+.nb-uc-body {
+  flex: 1;
+  min-height: 0;
+  padding: 16px 18px;
+  overflow-y: auto;
+}
+
+.nb-uc-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.nb-uc-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nb-uc-section + .nb-uc-section {
+  padding-top: 12px;
+  border-top: 1px solid var(--editor-border);
+}
+
+.nb-uc-section-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--editor-text);
+}
+
+.nb-uc-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--editor-border);
+  border-radius: var(--radius-md);
+  background: var(--editor-surface);
+  transition: border-color var(--transition-fast);
+}
+
+.nb-uc-row:hover {
+  border-color: var(--control-border);
+}
+
+.nb-uc-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.nb-uc-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.nb-uc-versions {
+  font-size: 12px;
+  color: var(--editor-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.nb-uc-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--editor-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.nb-uc-error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--error-500);
+  overflow-wrap: anywhere;
+}
+
+.nb-uc-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.nb-uc-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--editor-border);
+  border-radius: 4px;
+  background: var(--editor-bg);
+  color: var(--editor-text-muted);
+  font-size: 11px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.nb-uc-chip.is-update,
+.nb-uc-chip.is-repair {
+  border-color: color-mix(in srgb, var(--accent-strong) 35%, transparent);
+  background: color-mix(in srgb, var(--accent-strong) 8%, var(--editor-bg));
+  color: var(--accent-strong);
+}
+
+.nb-uc-chip.is-repair {
+  border-color: color-mix(in srgb, var(--error-500) 40%, transparent);
+  background: color-mix(in srgb, var(--error-500) 8%, var(--editor-bg));
+  color: var(--error-500);
+}
+
+.nb-uc-empty {
+  padding: 14px 12px;
+  border: 1px dashed var(--editor-border);
+  border-radius: var(--radius-md);
+  color: var(--editor-text-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* ── 软件页状态与进度 ── */
+
+.nb-uc-status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 20px 10px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--editor-text-secondary);
+}
+
+.nb-uc-status-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--editor-text);
+}
+
+.nb-uc-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid rgba(239, 68, 68, 0.25);
+  border-radius: var(--radius-md);
+  background: rgba(239, 68, 68, 0.08);
+  color: var(--editor-text);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.nb-uc-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nb-uc-progress-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--editor-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 插件更新日志 ── */
+
+.nb-uc-changelog {
+  padding: 8px 12px;
+  border: 1px solid var(--editor-border);
+  border-radius: var(--radius-md);
+  background: var(--editor-surface);
+  font-size: 12px;
+  color: var(--editor-text-muted);
+}
+
+.nb-uc-changelog summary {
+  cursor: pointer;
+  width: max-content;
+  padding: 2px 6px;
+  margin-left: -6px;
+  border-radius: 4px;
+  color: var(--editor-text);
+  user-select: none;
+}
+
+.nb-uc-changelog summary:hover {
+  background: var(--toolbar-hover);
+}
+
+.nb-uc-changelog summary:active {
+  background: var(--toolbar-active);
+}
+
+.nb-uc-changelog ol {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0 0 0 12px;
+  border-left: 1px solid var(--editor-border);
+  max-height: 220px;
+  overflow: auto;
+}
+
+.nb-uc-changelog li + li {
+  margin-top: 8px;
+}
+
+.nb-uc-changelog-version {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--editor-text);
+  font-weight: 600;
+}
+
+.nb-uc-changelog-version span {
+  color: var(--editor-text-muted);
+  font-weight: 400;
+  font-size: 11px;
+}
+
+.nb-uc-changelog p {
+  margin: 2px 0 0;
+  line-height: 1.6;
+}
+
+/* ── 底部：更新源与操作 ── */
+
+.nb-uc-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--editor-border);
+  background: var(--editor-surface);
+}
+
+.nb-uc-source {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--editor-text-muted);
+}
+
+.nb-uc-source .nb-about-row {
+  margin: 0;
+  font-size: 12px;
+}
+
+.nb-uc-footer-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.nb-uc-footer-actions button {
+  font-size: 12px;
+}
+
+/* ── 窄窗口：条目改为上下排列，操作独占一行 ── */
+
+@media (max-width: 520px) {
+  .nb-uc-row {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 8px;
+  }
+
+  .nb-uc-actions {
+    justify-content: flex-start;
+  }
+
+  .nb-uc-header {
+    padding: 12px 14px;
+  }
+
+  .nb-uc-body {
+    padding: 14px;
+  }
+
+  .nb-uc-tabs {
+    padding: 6px 14px 0;
+  }
+
+  .nb-uc-footer {
+    padding: 10px 14px;
+  }
+}
+
+/* ── 移动端：更新源独占一行，操作按钮等分且主操作优先 ── */
+
+[data-platform='mobile'] .nb-uc-footer {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+[data-platform='mobile'] .nb-uc-footer-actions {
+  width: 100%;
+}
+
+[data-platform='mobile'] .nb-uc-footer-actions button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 42px;
+  justify-content: center;
+  white-space: nowrap;
+  font-size: 14px !important;
+}
+
+[data-platform='mobile'] .nb-uc-footer-actions .nb-btn-primary {
+  flex-basis: 100%;
+  order: -1;
+}
+
+[data-platform='mobile'] .nb-uc-source .nb-about-segment {
+  flex: 0 0 auto;
+  min-height: 34px;
+  font-size: 13px;
+}
+
+[data-platform='mobile'] .nb-uc-tab {
+  min-height: 44px;
+}
+
+[data-platform='mobile'] .nb-uc-note,
+[data-platform='mobile'] .nb-uc-versions {
+  font-size: 13px;
+}

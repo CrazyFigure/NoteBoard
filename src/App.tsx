@@ -97,14 +97,9 @@ export default function App() {
   const {
     modalOpen: updateModalOpen,
     closeModal: closeUpdateModal,
-    updateResult,
-    checkError,
-    checking: checkingUpdate,
-    checkForUpdates,
     initAutoUpdateTimer,
   } = useUpdateStore(useShallow((s) => ({
-    modalOpen: s.modalOpen, closeModal: s.closeModal, updateResult: s.updateResult, checkError: s.checkError,
-    checking: s.checking, checkForUpdates: s.checkForUpdates, initAutoUpdateTimer: s.initAutoUpdateTimer,
+    modalOpen: s.modalOpen, closeModal: s.closeModal, initAutoUpdateTimer: s.initAutoUpdateTimer,
   })));
 
   useEffect(() => {
@@ -373,16 +368,12 @@ export default function App() {
               />
             </Suspense>
           )}
-          {/* 全局更新模态弹窗（供标题栏与关于页面共享） */}
+          {/* 全局更新中心弹窗（供标题栏与关于页面共享；数据由更新 Store 统一提供） */}
           {updateModalEverOpened && (
             <Suspense fallback={null}>
               <UpdateModal
                 isOpen={updateModalOpen}
                 onClose={closeUpdateModal}
-                result={updateResult}
-                checkError={checkError}
-                checking={checkingUpdate}
-                onRecheck={() => checkForUpdates(false)}
               />
             </Suspense>
           )}

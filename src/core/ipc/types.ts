@@ -250,7 +250,13 @@ export interface FontPackFace {
 /** 字体包状态与可注册字形清单。 */
 export interface FontPackStatus {
   id: string;
+  /** 与主程序内置哈希清单匹配的目标版本。 */
   version: string;
+  /**
+   * 本机实际安装的版本：ready/invalid/verifying 时为目标版本，
+   * missing 时为仍存在的旧版本；从未安装或旧宿主未返回该字段时为空。
+   */
+  installedVersion?: string | null;
   state: FontPackState;
   installedSizeBytes: number;
   downloadSizeBytes: number;
@@ -267,7 +273,13 @@ export interface BoardFontFace {
 /** 画板手写字体包状态；网页版小赖随前端内置，不使用该包。 */
 export interface BoardFontPackStatus {
   id: string;
+  /** 与主程序内置清单匹配的目标版本。 */
   version: string;
+  /**
+   * 本机实际安装的版本：ready/invalid 时为目标版本，
+   * missing 时为仍存在的旧版本；从未安装或旧宿主未返回该字段时为空。
+   */
+  installedVersion?: string | null;
   state: 'missing' | 'ready' | 'invalid';
   family: string;
   installedSizeBytes: number;

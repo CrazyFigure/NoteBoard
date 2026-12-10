@@ -164,7 +164,12 @@ fn apply_at(root: &Path, operation: &str, id: &str, enabled: bool, package: Opti
 /// 主程序只开放固定官方操作，网络与文件任务均不阻塞界面线程。
 #[tauri::command]
 pub async fn plugin_command(app: AppHandle, operation: String, id: Option<String>, enabled: Option<bool>) -> Result<Value, String> {
-    let _guard = OPERATIONS.get_or_init(|| tokio::sync::Mutex::new(())).lock().await;
+    // 定时检查只读远程目录，网络探测期间不占用插件状态锁，已安装插件仍能正常加载。
+    let _guard = if operation == "catalog" {
+        None
+    } else {
+        Some(OPERATIONS.get_or_init(|| tokio::sync::Mutex::new(())).lock().await)
+    };
     let id = id.unwrap_or_default();
     let mut package = None;
     if operation == "catalog" || operation == "install" {

@@ -3,24 +3,13 @@ import { useEffect, useState } from 'react';
 import { Download, RefreshCw, FileText, FileSpreadsheet, Presentation, FileType, LayoutDashboard, DraftingCompass, BookOpen, Trash2, Import } from 'lucide-react';
 import { initializePlugins, usePluginStore } from '../../stores/pluginStore';
 import { OFFICIAL_PLUGINS, isNewerPluginVersion, type PluginId } from './pluginTypes';
-import pluginChangelog from './pluginChangelog.json';
+import { pluginHistory } from './pluginChangelog';
 import { Tooltip } from '../../components/Tooltip';
 import { SettingsSwitch } from '../../components/settings/SettingsSwitch';
 import { PluginFonts } from './PluginFonts';
 import { ProgressRing } from './ProgressRing';
 import { canManageInstance } from '../account/accountState';
 import './plugins.css';
-
-interface PluginChangelogEntry { version: string; date?: string; changelog: string }
-const PLUGIN_CHANGELOG = pluginChangelog as Partial<Record<PluginId, PluginChangelogEntry[]>>;
-const CHANGELOG_LIMIT = 10;
-
-/** 内置日志由 scripts/sync-plugin-changelog.mjs 生成；线上目录或已安装包里更新的版本补在前面，主程序未升级也能看到。 */
-function pluginHistory(id: PluginId, ...extra: Array<{ version: string; changelog: string } | undefined>): PluginChangelogEntry[] {
-  const entries = new Map((PLUGIN_CHANGELOG[id] ?? []).map((entry) => [entry.version, entry]));
-  for (const item of extra) if (item?.changelog && !entries.has(item.version)) entries.set(item.version, { version: item.version, changelog: item.changelog });
-  return [...entries.values()].sort((a, b) => isNewerPluginVersion(a.version, b.version) ? -1 : isNewerPluginVersion(b.version, a.version) ? 1 : 0).slice(0, CHANGELOG_LIMIT);
-}
 
 export const PLUGIN_ICONS = { word: FileText, excel: FileSpreadsheet, powerpoint: Presentation, pdf: FileType, cad: DraftingCompass, epub: BookOpen, notability: BookOpen, goodnotes: BookOpen, workbench: LayoutDashboard, 'note-import': Import };
 

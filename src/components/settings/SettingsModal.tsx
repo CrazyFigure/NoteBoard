@@ -1792,7 +1792,6 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                   <button
                     type="button"
                     className="nb-btn-secondary"
-                    disabled={checkingUpdate}
                     onClick={handleCheckForUpdates}
                     style={{
                       display: 'inline-flex',
@@ -1805,42 +1804,35 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                       border: '1px solid var(--control-border)',
                       background: 'var(--editor-surface)',
                       color: 'var(--accent-strong)',
-                      cursor: checkingUpdate ? 'not-allowed' : 'pointer',
+                      cursor: 'pointer',
                       boxShadow: 'var(--shadow-sm)',
                       transition: 'all var(--transition-fast)',
                     }}
                     onMouseEnter={(e) => {
-                      if (!checkingUpdate) {
-                        e.currentTarget.style.background = 'var(--toolbar-hover)';
-                        e.currentTarget.style.borderColor = 'var(--editor-border-focus)';
-                        e.currentTarget.style.transform = 'translateY(-1px)';
-                        e.currentTarget.style.boxShadow = 'var(--shadow-md)';
-                      }
+                      e.currentTarget.style.background = 'var(--toolbar-hover)';
+                      e.currentTarget.style.borderColor = 'var(--editor-border-focus)';
+                      e.currentTarget.style.transform = 'translateY(-1px)';
+                      e.currentTarget.style.boxShadow = 'var(--shadow-md)';
                     }}
                     onMouseLeave={(e) => {
-                      if (!checkingUpdate) {
-                        e.currentTarget.style.background = 'var(--editor-surface)';
-                        e.currentTarget.style.borderColor = 'var(--control-border)';
-                        e.currentTarget.style.transform = 'translateY(0)';
-                        e.currentTarget.style.boxShadow = 'var(--shadow-sm)';
-                      }
+                      e.currentTarget.style.background = 'var(--editor-surface)';
+                      e.currentTarget.style.borderColor = 'var(--control-border)';
+                      e.currentTarget.style.transform = 'translateY(0)';
+                      e.currentTarget.style.boxShadow = 'var(--shadow-sm)';
                     }}
                     onMouseDown={(e) => {
-                      if (!checkingUpdate) {
-                        e.currentTarget.style.background = 'var(--toolbar-active)';
-                        e.currentTarget.style.transform = 'translateY(0) scale(0.97)';
-                        e.currentTarget.style.boxShadow = 'var(--shadow-sm)';
-                      }
+                      e.currentTarget.style.background = 'var(--toolbar-active)';
+                      e.currentTarget.style.transform = 'translateY(0) scale(0.97)';
+                      e.currentTarget.style.boxShadow = 'var(--shadow-sm)';
                     }}
                     onMouseUp={(e) => {
-                      if (!checkingUpdate) {
-                        e.currentTarget.style.background = 'var(--toolbar-hover)';
-                        e.currentTarget.style.transform = 'translateY(-1px)';
-                        e.currentTarget.style.boxShadow = 'var(--shadow-md)';
-                      }
+                      e.currentTarget.style.background = 'var(--toolbar-hover)';
+                      e.currentTarget.style.transform = 'translateY(-1px)';
+                      e.currentTarget.style.boxShadow = 'var(--shadow-md)';
                     }}
                   >
                     <RefreshCw size={15} className={checkingUpdate ? 'spin' : ''} style={checkingUpdate ? { animation: 'spin 1s linear infinite' } : undefined} />
+                    {/* 静默检测进行中仍可点击：打开更新中心复用同一轮检查结果 */}
                     <span>{checkingUpdate ? '正在检查' : '检测更新'}</span>
                   </button>
 

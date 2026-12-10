@@ -27,6 +27,7 @@ use crate::{
     dto::{FontPackFace, FontPackStatus},
     settings::model::app_data_dir,
     updater::commands::{build_direct_http_client, build_update_http_client},
+    updater::stable_version,
 };
 
 const FONT_PACK_ID: &str = "core";
@@ -125,6 +126,84 @@ pub(crate) fn font_packs_root_dir() -> PathBuf {
 
 fn pack_version_dir(root: &Path) -> PathBuf {
     root.join(FONT_PACK_ID).join(FONT_PACK_VERSION)
+}
+
+/// 枚举正式安装完成的旧版本。安装记录只用于识别版本，不作为加载字体的信任依据。
+fn older_installed_packs(
+    pack_root: &Path,
+    pack_id: &str,
+    target_version: &str,
+) -> Vec<([u64; 3], String)> {
+    // 只识别应用资源目录内实际的版本目录，避免跟随可改指向的目录链接。
+    if !fs::symlink_metadata(pack_root).is_ok_and(|metadata| metadata.is_dir()) {
+        return Vec::new();
+    }
+    let (Some(target), Ok(entries)) = (stable_version(target_version), fs::read_dir(pack_root))
+    else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let name = entry.file_name().into_string().ok()?;
+            let version = stable_version(&name)?;
+            // 忽略新版本、临时目录和符号链接。安装记录很小，读取上限防止异常文件拖慢检查。
+            if version >= target || !entry.file_type().ok()?.is_dir() {
+                return None;
+            }
+            let path = entry.path().join("font-pack.json");
+            if !fs::symlink_metadata(&path).ok()?.is_file() {
+                return None;
+            }
+            const MAX_RECEIPT_BYTES: u64 = 4096;
+            let mut receipt = Vec::new();
+            fs::File::open(path)
+                .ok()?
+                .take(MAX_RECEIPT_BYTES + 1)
+                .read_to_end(&mut receipt)
+                .ok()?;
+            if receipt.len() as u64 > MAX_RECEIPT_BYTES {
+                return None;
+            }
+            let receipt: serde_json::Value = serde_json::from_slice(&receipt).ok()?;
+            let matches_pack = receipt["id"].as_str() == Some(pack_id)
+                && receipt["version"].as_str() == Some(name.as_str());
+            matches_pack.then_some((version, name))
+        })
+        .collect()
+}
+
+/// 当前版本缺失时展示最近的旧版安装，字体加载仍只认当前程序随附的清单。
+pub(crate) fn installed_pack_version(
+    root: &Path,
+    pack_id: &str,
+    target_version: &str,
+    state: &str,
+) -> Option<String> {
+    if state != "missing" {
+        return Some(target_version.to_owned());
+    }
+    older_installed_packs(&root.join(pack_id), pack_id, target_version)
+        .into_iter()
+        .max_by_key(|(version, _)| *version)
+        .map(|(_, name)| name)
+}
+
+/// 卸载时同步删除已识别的旧版安装，避免更新中心下一轮把已卸载的包再次报成可更新。
+pub(crate) fn remove_older_packs(
+    root: &Path,
+    pack_id: &str,
+    target_version: &str,
+) -> Result<(), String> {
+    let pack_root = root.join(pack_id);
+    for (_, version) in older_installed_packs(&pack_root, pack_id, target_version) {
+        match fs::remove_dir_all(pack_root.join(&version)) {
+            Ok(()) => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(font_pack_error("remove", error.to_string())),
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn sha256_file(path: &Path) -> Result<String, String> {
@@ -231,13 +310,8 @@ fn build_status(root: &Path) -> FontPackStatus {
         ("invalid", Vec::new())
     };
     FontPackStatus {
-        id: FONT_PACK_ID.to_string(),
-        version: FONT_PACK_VERSION.to_string(),
-        state: state.to_string(),
-        installed_size_bytes: FONT_PACK_INSTALLED_BYTES,
-        download_size_bytes: FONT_PACK_DOWNLOAD_ESTIMATE_BYTES,
-        download_url: FONT_PACK_DOWNLOAD_URL.to_string(),
         faces,
+        ..status_snapshot(root, state)
     }
 }
 
@@ -276,10 +350,11 @@ fn pack_verification() -> &'static Mutex<PackVerification> {
 }
 
 /// 构造指定状态的轻量快照（不触发验证；missing/verifying 等初始态 faces 为空）
-fn status_snapshot(state: &str) -> FontPackStatus {
+fn status_snapshot(root: &Path, state: &str) -> FontPackStatus {
     FontPackStatus {
         id: FONT_PACK_ID.to_string(),
         version: FONT_PACK_VERSION.to_string(),
+        installed_version: installed_pack_version(root, FONT_PACK_ID, FONT_PACK_VERSION, state),
         state: state.to_string(),
         installed_size_bytes: FONT_PACK_INSTALLED_BYTES,
         download_size_bytes: FONT_PACK_DOWNLOAD_ESTIMATE_BYTES,
@@ -601,14 +676,14 @@ fn install_archive_atomically(archive_path: &Path, root: &Path) -> Result<FontPa
 }
 
 /// 查询字体包状态（S06：异步命令）。
-/// 缺失 → 立即返回 missing；验证缓存有效 → 立即返回；
+/// 目标包缺失 → 返回 missing 及此前安装版本；验证缓存有效 → 立即返回；
 /// 否则返回 verifying 并启动后台验证（完成经 noteboard-font-pack-changed 广播），
-/// 不在调用线程执行任何 SHA/IO，不阻塞窗口显示与编辑器挂载。
+/// 全量 SHA 检验在后台执行，不阻塞窗口显示与编辑器挂载。
 #[tauri::command]
 pub async fn get_font_pack_status(app_handle: AppHandle) -> Result<FontPackStatus, String> {
     let root = font_packs_root_dir();
     if !pack_version_dir(&root).exists() {
-        return Ok(status_snapshot("missing"));
+        return Ok(status_snapshot(&root, "missing"));
     }
     // 缓存命中：核对文件身份（同进程复用前防替换）
     {
@@ -620,8 +695,9 @@ pub async fn get_font_pack_status(app_handle: AppHandle) -> Result<FontPackStatu
         }
     }
     // 无有效缓存：返回 verifying，后台完成全量验证后广播
+    let status = status_snapshot(&root, "verifying");
     spawn_verification(app_handle, root);
-    Ok(status_snapshot("verifying"))
+    Ok(status)
 }
 
 /// 显式修复/刷新入口：使缓存失效并强制重验（设置页使用）
@@ -630,10 +706,11 @@ pub async fn refresh_font_pack_status(app_handle: AppHandle) -> Result<FontPackS
     invalidate_cache();
     let root = font_packs_root_dir();
     if !pack_version_dir(&root).exists() {
-        return Ok(status_snapshot("missing"));
+        return Ok(status_snapshot(&root, "missing"));
     }
+    let status = status_snapshot(&root, "verifying");
     spawn_verification(app_handle, root);
-    Ok(status_snapshot("verifying"))
+    Ok(status)
 }
 
 /// 从固定 GitHub Release（或其 CNB 镜像）下载并启用字体包；系统代理失败或返回 403 时回退直连。
@@ -718,6 +795,7 @@ pub async fn import_font_pack(
 #[tauri::command]
 pub fn remove_font_pack(app_handle: AppHandle) -> Result<FontPackStatus, String> {
     let root = font_packs_root_dir();
+    remove_older_packs(&root, FONT_PACK_ID, FONT_PACK_VERSION)?;
     let version_dir = pack_version_dir(&root);
     match fs::remove_dir_all(&version_dir) {
         Ok(()) => {}
@@ -742,7 +820,7 @@ pub fn remove_font_pack(app_handle: AppHandle) -> Result<FontPackStatus, String>
     }
     // S06：删除使缓存失效（generation 递增），目录已不存在无需再验证
     invalidate_cache();
-    let status = status_snapshot("missing");
+    let status = status_snapshot(&root, "missing");
     emit_changed(&app_handle, &status);
     Ok(status)
 }
@@ -750,6 +828,42 @@ pub fn remove_font_pack(app_handle: AppHandle) -> Result<FontPackStatus, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 旧包按数字版本识别，安装中目录、其他包记录和更新的版本不参与识别或卸载。
+    #[test]
+    fn reports_latest_older_installation_until_removed() {
+        let root = tempfile::tempdir().unwrap();
+        let pack_root = root.path().join(FONT_PACK_ID);
+        for (directory, id, version) in [
+            ("1.9.0", FONT_PACK_ID, "1.9.0"),
+            ("1.10.0", FONT_PACK_ID, "1.10.0"),
+            (".1.11.0-installing", FONT_PACK_ID, "1.11.0"),
+            ("1.12.0", "board", "1.12.0"),
+            ("3.0.0", FONT_PACK_ID, "3.0.0"),
+        ] {
+            let path = pack_root.join(directory);
+            fs::create_dir_all(&path).unwrap();
+            let receipt = serde_json::json!({ "id": id, "version": version });
+            fs::write(path.join("font-pack.json"), receipt.to_string()).unwrap();
+        }
+        let current = "2.0.0";
+        assert_eq!(
+            installed_pack_version(root.path(), FONT_PACK_ID, current, "missing").as_deref(),
+            Some("1.10.0")
+        );
+        assert_eq!(
+            installed_pack_version(root.path(), FONT_PACK_ID, current, "ready").as_deref(),
+            Some(current)
+        );
+        remove_older_packs(root.path(), FONT_PACK_ID, current).unwrap();
+        assert_eq!(
+            installed_pack_version(root.path(), FONT_PACK_ID, current, "missing"),
+            None
+        );
+        for untouched in [".1.11.0-installing", "1.12.0", "3.0.0"] {
+            assert!(pack_root.join(untouched).is_dir());
+        }
+    }
 
     /// 内置总体积用于界面说明，必须与逐文件信任清单严格一致。
     #[test]

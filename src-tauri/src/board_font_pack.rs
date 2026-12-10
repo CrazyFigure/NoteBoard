@@ -21,8 +21,8 @@ use uuid::Uuid;
 use zip::ZipArchive;
 
 use crate::font_pack::{
-    download_archive_with_fallback, font_pack_error, font_packs_root_dir, sha256_file,
-    ArchiveSource,
+    download_archive_with_fallback, font_pack_error, font_packs_root_dir, installed_pack_version,
+    remove_older_packs, sha256_file, ArchiveSource,
 };
 
 const PACK_ID: &str = "board";
@@ -69,8 +69,12 @@ pub struct BoardFontFace {
 #[serde(rename_all = "camelCase")]
 pub struct BoardFontPackStatus {
     pub id: String,
+    /// 当前程序内置清单对应的目标版本。
     pub version: String,
-    /// missing=从未安装；ready=文件完整；invalid=目录存在但文件缺失或校验失败。
+    /// 当前版本或已安装的较旧版本，仅用于更新中心显示。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub installed_version: Option<String>,
+    /// missing=目标版本缺失；ready=文件完整；invalid=目录存在但文件缺失或校验失败。
     pub state: String,
     pub family: String,
     pub installed_size_bytes: u64,
@@ -124,6 +128,7 @@ fn status_with(root: &Path, state: &str) -> BoardFontPackStatus {
     BoardFontPackStatus {
         id: PACK_ID.to_string(),
         version: manifest().version.clone(),
+        installed_version: installed_pack_version(root, PACK_ID, &manifest().version, state),
         state: state.to_string(),
         family: manifest().family.clone(),
         installed_size_bytes: installed_size(),
@@ -291,6 +296,7 @@ pub async fn download_board_font_pack(
 #[tauri::command]
 pub fn remove_board_font_pack(app_handle: AppHandle) -> Result<BoardFontPackStatus, String> {
     let root = font_packs_root_dir();
+    remove_older_packs(&root, PACK_ID, &manifest().version)?;
     match fs::remove_dir_all(pack_dir(&root)) {
         Ok(()) => {}
         Err(error) if error.kind() == ErrorKind::NotFound => {}
