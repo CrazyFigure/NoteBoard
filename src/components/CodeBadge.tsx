@@ -8,14 +8,19 @@ interface CodeBadgeProps {
   children: ReactNode;
   /** 色调来源，支持 CSS 变量；不传时使用中性灰 */
   color?: string;
+  /** 语义色调：'accent' 用于快捷键等浅主题色徽标，默认 'neutral' 保持中性灰（供扩展名使用） */
+  tone?: 'neutral' | 'accent';
   className?: string;
   style?: CSSProperties;
 }
 
-export function CodeBadge({ children, color, className, style }: CodeBadgeProps) {
+export function CodeBadge({ children, color, tone = 'neutral', className, style }: CodeBadgeProps) {
+  const badgeClassName = ['nb-code-badge', tone === 'accent' ? 'is-accent' : '', className]
+    .filter(Boolean)
+    .join(' ');
   return (
     <span
-      className={className ? `nb-code-badge ${className}` : 'nb-code-badge'}
+      className={badgeClassName}
       style={color ? ({ '--nb-badge-color': color, ...style } as CSSProperties) : style}
     >
       {children}

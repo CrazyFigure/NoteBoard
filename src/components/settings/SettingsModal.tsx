@@ -2178,19 +2178,7 @@ function ShortcutItem({ keyCombo, label, tip }: { keyCombo: string; label: strin
       }}
     >
       <ShortcutLabel label={label} tip={tip} />
-      <kbd
-        style={{
-          flexShrink: 0,
-          whiteSpace: 'nowrap',
-          padding: '2px 6px',
-          background: 'var(--editor-bg)',
-          border: '1px solid var(--editor-border)',
-          borderRadius: 3,
-          fontFamily: 'var(--mono-font-family)',
-          fontSize: 11,
-          color: 'var(--editor-text-secondary)',
-        }}
-      >
+      <kbd className="nb-shortcut-kbd">
         {formatShortcut(keyCombo)}
       </kbd>
     </div>

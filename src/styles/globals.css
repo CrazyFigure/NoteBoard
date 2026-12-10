@@ -3846,6 +3846,37 @@ button:not(:disabled) {
   text-overflow: ellipsis;
 }
 
+/* 快捷键徽标：采用浅主题色底与描边，保持文字清晰同时与中性灰扩展名区分 */
+.nb-code-badge.is-accent {
+  border-color: rgba(var(--accent-strong-rgb), 0.22);
+  background: rgba(var(--accent-strong-rgb), 0.08);
+  color: var(--accent-strong);
+}
+
+/* 设置页「快捷键一览」的行内快捷键胶囊：沿用浅主题色与 11px 尺寸 */
+.nb-shortcut-kbd {
+  display: inline-block;
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 2px 6px;
+  border: 1px solid rgba(var(--accent-strong-rgb), 0.22);
+  border-radius: 4px;
+  background: rgba(var(--accent-strong-rgb), 0.08);
+  color: var(--accent-strong);
+  font-family: var(--mono-font-family, monospace);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+/* 墨夜深色主题下适当提亮快捷键文字与浅底透明度，确保黑底上柔和可读 */
+:root[data-theme="mo-ye"] .nb-code-badge.is-accent,
+:root[data-theme="mo-ye"] .nb-shortcut-kbd,
+:root[data-theme="mo-ye"] .nb-tooltip-kbd {
+  border-color: rgba(var(--accent-strong-rgb), 0.30);
+  background: rgba(var(--accent-strong-rgb), 0.13);
+  color: #93c5fd;
+}
+
 /* 主操作按钮（强调色实心填充） */
 .nb-btn-primary {
   display: inline-flex;
@@ -5637,9 +5668,9 @@ button.nb-callout-icon:active {
   font-size: 10px;
   font-family: var(--mono-font-family, monospace);
   font-weight: 500;
-  color: var(--editor-text-muted);
-  background: var(--toolbar-hover);
-  border: 1px solid var(--editor-border);
+  color: var(--accent-strong);
+  background: rgba(var(--accent-strong-rgb), 0.08);
+  border: 1px solid rgba(var(--accent-strong-rgb), 0.22);
   border-radius: 3px;
   line-height: 1.2;
 }
