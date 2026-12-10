@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { Download, ExternalLink, RefreshCw, Sparkles, X } from 'lucide-react';
+import { ExternalLink, RefreshCw, Sparkles, X } from 'lucide-react';
 import { Tooltip } from './Tooltip';
 import { AppUpdatePanel } from './update/AppUpdatePanel';
 import { ComponentUpdatePanel } from './update/ComponentUpdatePanel';
@@ -192,7 +192,10 @@ export function UpdateModal({ isOpen, onClose }: UpdateModalProps) {
     }
   };
 
-  /** 更新全部：组件先更新，应用最后执行原有下载安装与重启保护。 */
+  /**
+   * 顶部唯一入口：软件单项、组件单项或多项共用。
+   * 先更新组件（组件在后台完成），最后由应用执行原有下载安装与重启保护。
+   */
   const handleUpdateAll = async () => {
     if (busy || checking) return;
     setInstallError(null);
@@ -269,16 +272,36 @@ export function UpdateModal({ isOpen, onClose }: UpdateModalProps) {
             {totalCount > 0 && <span className="nb-uc-badge">{totalCount} 项待更新</span>}
           </div>
           <div className="nb-uc-header-actions">
+            {/* 唯一的更新入口：软件单项、组件单项或多项都走这里，先组件后软件 */}
             {(componentCount > 0 || appAutoInstallable) && (
-              <Tooltip content="先更新组件，最后更新应用" side="bottom" sideOffset={4}>
+              <Tooltip
+                content={componentCount > 0 && appAutoInstallable
+                  ? '先更新组件，最后更新应用'
+                  : componentCount > 0 ? '更新全部组件' : '下载并安装应用更新'}
+                side="bottom"
+                sideOffset={4}
+              >
                 <button
                   type="button"
                   className="nb-btn-primary"
                   disabled={busy || checking}
                   onClick={() => void handleUpdateAll()}
                 >
-                  <RefreshCw size={14} className={batch ? 'spin' : ''} style={batch ? { animation: 'spin 1s linear infinite' } : undefined} />
-                  <span>{batch ? '正在更新' : '更新全部'}</span>
+                  {/* 组件批次与软件下载/安装阶段都在同一个按钮上给出进行中反馈 */}
+                  <RefreshCw
+                    size={14}
+                    className={busy ? 'spin' : ''}
+                    style={busy ? { animation: 'spin 1s linear infinite' } : undefined}
+                  />
+                  <span>
+                    {phase === 'installing'
+                      ? '正在安装'
+                      : downloading
+                        ? '正在下载'
+                        : batch
+                          ? '正在更新'
+                          : '更新全部'}
+                  </span>
                 </button>
               </Tooltip>
             )}
@@ -409,21 +432,6 @@ export function UpdateModal({ isOpen, onClose }: UpdateModalProps) {
               >
                 <ExternalLink size={14} />
                 <span>前往 {channelLabel} 下载</span>
-              </button>
-            )}
-
-            {/* 桌面单击后依次下载、安装并重启，Android 单击后进入系统安装器 */}
-            {appAutoInstallable && (
-              <button
-                type="button"
-                className="nb-btn-primary"
-                disabled={busy || checking}
-                onClick={() => void handleAppInstall()}
-              >
-                <Download size={14} />
-                <span>
-                  {phase === 'installing' ? '正在安装' : downloading ? '正在下载' : oneClickUpdate ? '一键更新' : '下载并安装'}
-                </span>
               </button>
             )}
           </div>
