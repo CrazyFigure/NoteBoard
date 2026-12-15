@@ -523,6 +523,8 @@ export interface LayoutSettings {
   uiScale: number;
   createFormats: CreateFormatsLayout;
   titleBarButtons: TitleBarButtons;
+  /** 未列出的导航快捷键默认开启，兼容旧配置。 */
+  disabledNavigationShortcuts?: string[];
   /** 左侧栏自动关闭（缺省视为 false，保持默认展开；开启后在 Home 及打开文件时不自动展开，打开文件夹时仍会展开） */
   autoCloseExplorer?: boolean;
 }

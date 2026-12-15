@@ -100,6 +100,8 @@ export function ImageViewer({ docKey, filePath, fileName, fileSize }: ImageViewe
     viewStateRef.current = { scale, translate, rotation, flipH, bgMode };
   }, [scale, translate, rotation, flipH, bgMode]);
 
+  // 关闭后由光标历史重开时，图片异步加载不得覆盖已恢复的缩放和平移。
+  const restoredKey = useRef<string | null>(null);
   // 🔴 S11：注册图片查看能力（只读 flush + 视图状态捕获；重挂载恢复查看状态）
   useEffect(() => {
     const restore = takeViewState(docKey) as {
@@ -111,6 +113,7 @@ export function ImageViewer({ docKey, filePath, fileName, fileSize }: ImageViewe
       bgMode: BgMode;
     } | null;
     if (restore?.kind === 'image') {
+      restoredKey.current = docKey;
       setScale(restore.scale);
       setTranslate(restore.translate);
       setRotation(restore.rotation);
@@ -205,6 +208,10 @@ export function ImageViewer({ docKey, filePath, fileName, fileSize }: ImageViewe
     setNaturalSize({ width: naturalWidth, height: naturalHeight });
     setLoadError(false);
 
+    if (restoredKey.current === docKey) {
+      restoredKey.current = null;
+      return;
+    }
     // 初始自适应窗口
     if (containerRef.current) {
       const { clientWidth: cw, clientHeight: ch } = containerRef.current;

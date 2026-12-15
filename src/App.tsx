@@ -14,6 +14,7 @@ import { useUpdateStore } from './stores/updateStore';
 import { useFontPackStore } from './stores/fontPackStore';
 import { useFavoritesStore } from './features/favorites/favoritesStore';
 import * as ipc from './core/ipc/commands';
+import { startCursorNavigation } from './features/session/cursorNavigation';
 import { initShortcuts, registerShortcut } from './core/shortcuts';
 import { perfMark, perfNow } from './core/perf/perfMarks';
 import { reportWebSpans } from './core/perf/reportWebSpans';
@@ -107,6 +108,7 @@ export default function App() {
     // 启动自动检测更新定时任务（启动 3 秒后首次检测，随后每 5 分钟轮询一次）
     const stopAutoUpdate = initAutoUpdateTimer();
     const cleanup = initShortcuts();
+    const stopNavigation = startCursorNavigation();
     // 增量暂存覆盖任务管理器直接终止进程、来不及执行关闭回调的系统边界。
     const stopStagingManager = startStagingManager();
     const stopClosedWindowSessionTracker = startClosedWindowSessionTracker();
@@ -222,6 +224,7 @@ export default function App() {
     return () => {
       disposed = true;
       stopAutoUpdate();
+      stopNavigation();
       cleanup();
       stopStagingManager();
       stopClosedWindowSessionTracker();

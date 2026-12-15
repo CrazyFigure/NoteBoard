@@ -2,6 +2,7 @@
 // 左侧代码编辑 + 右侧实时渲染预览 + 缩放平移 + SVG/PNG 复制与导出
 // 详见 docs/09-开发路线图.md
 
+import { trackCodeSelection } from '../session/cursorSelection';
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import '../../styles/canvasEditors.css';
 import { EditorView, keymap, lineNumbers, highlightActiveLineGutter } from '@codemirror/view';
@@ -266,6 +267,7 @@ export function DiagramSplitEditor({ docKey }: DiagramSplitEditorProps) {
         // Ctrl+F 搜索高亮与查询状态（界面由统一悬浮搜索栏提供）
         codeMirrorSearchSupport,
         EditorView.updateListener.of((update: ViewUpdate) => {
+          trackCodeSelection(docKey, update);
           if (update.docChanged) {
             const newText = update.state.doc.toString();
             setContent(docKey, newText);

@@ -9,6 +9,8 @@ import mitt from 'mitt';
 export type AppEvents = {
   // 主题变化
   'theme-changed': { theme: string };
+  // 选区跳转前的光标位置，不携带文档或内核引用。
+  'cursor-moved': { key: string; anchor: number; head: number };
   // tab 切换
   'tab-activated': { key: string };
   // 文档脏态变化

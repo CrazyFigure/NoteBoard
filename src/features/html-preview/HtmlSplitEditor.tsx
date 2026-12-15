@@ -2,6 +2,7 @@
 // 左侧源码编辑 + 右侧安全预览（沙箱 iframe，不执行脚本），顶部切换分屏 / 源码 / 预览
 // 布局与交互对齐 Mermaid 图表编辑器；完整效果（含脚本）可一键交给系统浏览器打开
 
+import { trackCodeSelection } from '../session/cursorSelection';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { ReactNode } from 'react';
 import '../../styles/canvasEditors.css';
@@ -168,6 +169,7 @@ export function HtmlSplitEditor({ docKey }: HtmlSplitEditorProps) {
         nbSyntaxHighlighting,
         languageCompartmentRef.current.of([]),
         EditorView.updateListener.of((update: ViewUpdate) => {
+          trackCodeSelection(docKey, update);
           if (update.docChanged) {
             const newText = update.state.doc.toString();
             setSource(newText);

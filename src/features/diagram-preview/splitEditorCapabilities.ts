@@ -3,6 +3,7 @@
 // canSuspend=true：内容经 flush 进 store；视图状态（布局模式/选区/滚动/预览变换）捕获恢复。
 // 由组件挂载时注册到 core 注册表；核心层不接触 EditorView。
 
+import { restoreCodeSelection } from '../session/cursorSelection';
 import type { EditorView } from '@codemirror/view';
 import type { EditorCapabilities } from '../../core/editor/editorTypes';
 // 🔴 R03：flush 镜像写入经统一提交屏障
@@ -56,6 +57,10 @@ export function createSplitEditorCapabilities(
       if (!view) return false;
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: content } });
       return true;
+    },
+    restoreSelection: (anchor, head) => {
+      revealSource?.();
+      return restoreCodeSelection(getEditorView(), anchor, head);
     },
     focus: () => {
       getEditorView()?.focus();

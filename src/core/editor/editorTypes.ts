@@ -117,6 +117,8 @@ export interface EditorCapabilities {
    * 返回类型见 editorTypes 底部的判别联合；不可恢复的类型返回 undefined。
    */
   captureViewState?(): unknown;
+  /** 内核就绪后恢复选区，未挂载完成时返回 false。 */
+  restoreSelection?(anchor: number, head: number): boolean;
   /** 文本搜索能力组（可编辑文本类编辑器提供） */
   readonly search?: SearchCapabilities;
   /** 代码操作能力组（code 编辑器与 Markdown 源码模式提供） */

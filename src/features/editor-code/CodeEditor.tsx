@@ -2,6 +2,7 @@
 // 裸 CM6（new EditorView / EditorState.create），挂载到 DOM
 // 详见 docs/09-开发路线图.md 4.1
 
+import { trackCodeSelection } from '../session/cursorSelection';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   EditorView,
@@ -200,6 +201,7 @@ export function CodeEditor({ docKey }: CodeEditorProps) {
     let baselineContent = currentDoc.baselineContent ?? '';
     let baselineText: Text | null = currentDoc.content === baselineContent ? null : Text.of(normalizeEol(baselineContent).split('\n'));
     const updateListener = EditorView.updateListener.of((update) => {
+      trackCodeSelection(docKey, update);
       if (!update.docChanged || isExternalReloading) return;
 
       // 🔴 内容版本递增：真实修改（含撤销/重做引起的变化）都推进 revision，

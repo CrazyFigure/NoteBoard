@@ -158,6 +158,7 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { id: 'pluginFonts', tab: 'plugins', section: '字体', label: '字体下载', keywords: ['手写体', '小赖', '画板字体', '字体包'] },
 
   // 快捷键
+  { id: 'navigationShortcuts', tab: 'shortcuts', section: '快捷键一览', label: '标签页与光标导航', keywords: ['切换标签页', '上一个', '下一个', '光标位置', '回退', '前进', 'tab', '导航'] },
   { id: 'shortcutList', tab: 'shortcuts', section: '快捷键一览', label: '快捷键一览', keywords: ['热键', '按键', '键盘'] },
   { id: 'globalShortcut', tab: 'shortcuts', section: '全局与文件操作', label: '全局唤起窗口', keywords: ['热键', '唤起', '全局快捷键'], available: DESKTOP_ONLY },
 

@@ -15,6 +15,8 @@ interface ShortcutEntry {
   description: string;
   /** 是否阻止默认行为 */
   preventDefault?: boolean;
+  /** 可关闭的导航键只在命中时独占事件，关闭后保留编辑器原始行为。 */
+  exclusiveWhen?: (event: KeyboardEvent) => boolean;
 }
 
 const registry: ShortcutEntry[] = [];
@@ -123,7 +125,7 @@ export function shouldPreventBrowserDefault(e: KeyboardEvent): boolean {
 
   // 6. 浏览器后退/前进导航: Alt+Left, Alt+Right
   // Mac 的后退是 Cmd+←，Option+←/→ 是系统标准的按词移动，这里拦下会让编辑器收不到按键
-  if (!USES_COMMAND_KEY && e.altKey && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+  if (!USES_COMMAND_KEY && !e.ctrlKey && e.altKey && (key === 'ArrowLeft' || key === 'ArrowRight')) {
     return true;
   }
 
@@ -163,6 +165,10 @@ export function initShortcuts(): () => void {
     const scoped = entries.find((entry) => entry.scope === activeScope);
     const global = entries.find((entry) => entry.scope === 'global');
     const match = scoped ?? global;
+    if (match?.exclusiveWhen) {
+      if (!match.exclusiveWhen(e)) return;
+      e.stopImmediatePropagation();
+    }
     if (match) {
       if (match.preventDefault !== false) e.preventDefault();
       match.action();

@@ -10,6 +10,7 @@
 // 3. 编辑器内核持有内容权威副本，store 里的是防抖后镜像。
 // 4. onUpdate 500ms → store；自动保存间隔（默认 1s）→ 盘（auto 策略，VisualKernel/源码模式各自实现）。
 
+import { trackCodeSelection } from '../session/cursorSelection';
 import { useEffect, useRef, useState, useCallback } from 'react';
 import type { Editor } from '@tiptap/core';
 import { EditorView, keymap } from '@codemirror/view';
@@ -340,6 +341,7 @@ export function TipTapEditor({ docKey, onEditorReady }: TipTapEditorProps) {
 
     // 源码模式输入监听与自动标脏
     const updateListener = EditorView.updateListener.of((update) => {
+      trackCodeSelection(docKey, update);
       // 大纲等订阅者跟随源码的文档、选区与视口变化
       notifyMdSourceViewUpdate(update);
       // 外部重载只呈现磁盘正文，不能走真实输入的快照和自动保存链。

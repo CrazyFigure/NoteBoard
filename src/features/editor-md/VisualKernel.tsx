@@ -269,9 +269,17 @@ export function VisualKernel({
       });
     };
 
+    // 事务应用前保留原选区，排除正文加载、输入引起的光标跟随。
+    const trackSelection = ({ nextState }: { nextState: typeof editor.state }) => {
+      if (isInitializingRef.current || !editor.isFocused || editor.state.doc !== nextState.doc) return;
+      const before = editor.state.selection;
+      if (!before.eq(nextState.selection)) emit('cursor-moved', { key: docKey, anchor: before.anchor, head: before.head });
+    };
+    editor.on('beforeTransaction', trackSelection);
     editor.on('selectionUpdate', saveRecoveryCheckpoint);
     scrollContainer.addEventListener('scroll', saveRecoveryCheckpoint, { passive: true });
     return () => {
+      editor.off('beforeTransaction', trackSelection);
       editor.off('selectionUpdate', saveRecoveryCheckpoint);
       scrollContainer.removeEventListener('scroll', saveRecoveryCheckpoint);
     };

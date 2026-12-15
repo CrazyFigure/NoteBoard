@@ -4,6 +4,7 @@
 // 信息图只对外产出图片（SVG / PNG），不再提供源码复制与源码导出
 // 详见 docs/09-开发路线图.md
 
+import { trackCodeSelection } from '../session/cursorSelection';
 import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
 import { EditorView, keymap, lineNumbers, highlightActiveLineGutter } from '@codemirror/view';
 import { EditorState, Compartment } from '@codemirror/state';
@@ -209,6 +210,7 @@ export function InfographicSplitEditor({ docKey }: InfographicSplitEditorProps) 
         codeMirrorSearchSupport,
         languageCompartmentRef.current.of([]),
         EditorView.updateListener.of((update: ViewUpdate) => {
+          trackCodeSelection(docKey, update);
           if (update.docChanged) {
             const newText = update.state.doc.toString();
             setSource(newText);

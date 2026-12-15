@@ -3,6 +3,7 @@
 // 按当前 viewMode 动态分派，模式切换无需重建能力对象。
 // core 层只持有 editorTypes 声明的接口。
 
+import { restoreCodeSelection } from '../session/cursorSelection';
 import type {
   CodeOpsCapabilities,
   EditorCapabilities,
@@ -143,6 +144,17 @@ export function createMarkdownEditorCapabilities(
       } catch {
         return null;
       }
+    },
+    restoreSelection: (anchor, head) => {
+      if ((getViewMode?.() ?? currentMode(docKey)) === 'source') {
+        return restoreCodeSelection(getMdSourceView(docKey), anchor, head);
+      }
+      const editor = getMdTipTapEditor(docKey);
+      if (!editor || editor.isDestroyed || !editor.view.dom) return false;
+      // 可视化坐标属于 ProseMirror，交由其命令限制到当前文档范围。
+      editor.chain().setTextSelection({ from: anchor, to: head }).scrollIntoView().run();
+      editor.view.focus();
+      return true;
     },
     focus: () => focusActiveEditor(currentTarget(docKey)),
     getSelectedText: () => getSelectedText(currentTarget(docKey)),
