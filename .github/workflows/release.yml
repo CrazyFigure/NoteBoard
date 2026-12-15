@@ -6,6 +6,10 @@ on:
       - 'v*'
   workflow_dispatch:
     inputs:
+      repair_tag:
+        description: '仅补发已有正式 Release 的 APK 和 WinGet（填写 vX.Y.Z，留空沿用正常流程）'
+        type: string
+        required: false
       android_only:
         description: '仅构建安卓 APK（验证用，不创建 Release）'
         type: boolean
@@ -18,8 +22,8 @@ jobs:
   build-windows:
     name: Build Windows EXE
     runs-on: windows-latest
-    # 手动触发且勾选"仅构建安卓"时跳过
-    if: ${{ !inputs.android_only }}
+    # 验证安卓和补发已有版本都不重建 Windows 安装包。
+    if: ${{ !inputs.android_only && !inputs.repair_tag }}
 
     steps:
       - name: Checkout
@@ -231,7 +235,11 @@ jobs:
     name: Submit WinGet update
     runs-on: windows-latest
     needs: build-windows
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    # 补发复用已发布的安装包，显式允许 Windows 任务跳过。
+    if: >-
+      !cancelled() && !inputs.android_only &&
+      (inputs.repair_tag != '' || (needs.build-windows.result == 'success' &&
+      startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')))
     timeout-minutes: 15
     permissions:
       contents: read
@@ -247,7 +255,7 @@ jobs:
           GH_TOKEN: ${{ secrets.PACKAGE_PUBLISH_TOKEN }}
           # 令牌经环境变量交给 WinGet Create，避免出现在命令行参数中。
           WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.PACKAGE_PUBLISH_TOKEN }}
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ inputs.repair_tag || github.ref_name }}
         run: |
           if ([string]::IsNullOrWhiteSpace($env:GH_TOKEN)) {
             throw '请配置 PACKAGE_PUBLISH_TOKEN，以允许向 microsoft/winget-pkgs 提交更新。'
@@ -263,20 +271,6 @@ jobs:
           $asset = @($release.assets | Where-Object { $_.name -eq "NoteBoard_${version}_windows_x64-setup.exe" })
           if ($asset.Count -ne 1) { throw '未找到唯一的 Windows x64 安装包。' }
 
-          # 重跑工作流时，已有入库版本或同版本待审申请均直接复用，避免重复提交。
-          $manifestPath = "manifests/c/CrazyFigure/NoteBoard/$version"
-          gh api "repos/microsoft/winget-pkgs/contents/$manifestPath" --silent 2>$null
-          if ($LASTEXITCODE -eq 0) {
-            "WinGet $version 已入库。" | Out-File $env:GITHUB_STEP_SUMMARY -Append
-            exit 0
-          }
-          $requests = @(gh pr list --repo microsoft/winget-pkgs --state open --author $env:GITHUB_REPOSITORY_OWNER --search "CrazyFigure.NoteBoard $version in:title" --json url | ConvertFrom-Json)
-          if ($LASTEXITCODE -ne 0) { throw '检查现有 WinGet 更新申请失败。' }
-          if ($requests.Count -gt 0) {
-            $requests.url | Out-File $env:GITHUB_STEP_SUMMARY -Append
-            exit 0
-          }
-
           # 固定官方工具版本并验证发布摘要，更新时保留已收录的安装范围及多语言元数据。
           $tool = Join-Path $env:RUNNER_TEMP 'wingetcreate.exe'
           # GitHub 附件下载偶发 504（0.7.9 曾因此失败），失败时间隔重试
@@ -284,8 +278,29 @@ jobs:
           if ((Get-FileHash $tool -Algorithm SHA256).Hash -ne '24042BD37915805615E6CF969AC57C6439124C3FE85823327F5F3FB24BD9FFEA') {
             throw 'WinGet Create 校验失败。'
           }
-          & $tool update CrazyFigure.NoteBoard --version $version --urls "$($asset[0].url)|x64" --release-notes-url "https://github.com/$env:GITHUB_REPOSITORY/releases/tag/$env:RELEASE_TAG" --submit --no-open
-          if ($LASTEXITCODE -ne 0) { throw '提交 WinGet 更新失败。' }
+
+          # 提交时可能已创建 PR 但响应丢失，每次重试前重新核对入库和待审状态。
+          foreach ($attempt in 1..3) {
+            # 重跑工作流时，已有入库版本或同版本待审申请均直接复用，避免重复提交。
+            $manifestPath = "manifests/c/CrazyFigure/NoteBoard/$version"
+            $response = gh api "repos/microsoft/winget-pkgs/contents/$manifestPath" --silent 2>&1
+            if ($LASTEXITCODE -eq 0) {
+              "WinGet $version 已入库。" | Out-File $env:GITHUB_STEP_SUMMARY -Append
+              exit 0
+            }
+            if ("$response" -notmatch 'HTTP 404') { throw "查询 WinGet 版本失败：$response" }
+            $requests = @(gh pr list --repo microsoft/winget-pkgs --state open --author $env:GITHUB_REPOSITORY_OWNER --search "CrazyFigure.NoteBoard $version in:title" --json url | ConvertFrom-Json)
+            if ($LASTEXITCODE -ne 0) { throw '检查现有 WinGet 更新申请失败。' }
+            if ($requests.Count -gt 0) {
+              $requests.url | Out-File $env:GITHUB_STEP_SUMMARY -Append
+              exit 0
+            }
+
+            & $tool update CrazyFigure.NoteBoard --version $version --urls "$($asset[0].url)|x64" --release-notes-url "https://github.com/$env:GITHUB_REPOSITORY/releases/tag/$env:RELEASE_TAG" --submit --no-open
+            if ($LASTEXITCODE -eq 0) { break }
+            if ($attempt -eq 3) { throw '提交 WinGet 更新失败。' }
+            Start-Sleep -Seconds (30 * $attempt)
+          }
           "WinGet $version 已提交，审核合并后进入官方软件源。" | Out-File $env:GITHUB_STEP_SUMMARY -Append
 
   # 安卓 APK（arm64）：Release 由 Windows 任务创建，完成后上传 APK 附件到同一 Release
@@ -302,6 +317,19 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          # 补发只使用原标签源码，避免把主分支的新功能打入旧版本。
+          ref: ${{ inputs.repair_tag && format('refs/tags/{0}', inputs.repair_tag) || github.sha }}
+
+      - name: Verify repair release
+        if: inputs.repair_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.repair_tag }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$RELEASE_TAG" = "v$(node -p "require('./package.json').version")"
+          test "$(gh release view "$RELEASE_TAG" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')" = false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v5
@@ -403,6 +431,24 @@ jobs:
           done
           exit 1
 
+      # Gradle 插件门户会将 Kotlin 依赖重定向到限流的 Maven Central。
+      # 初始化脚本同时覆盖独立的 buildSrc 和主工程，保留原有仓库作为回退。
+      - name: Configure Maven Central mirror
+        run: |
+          init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$init_dir"
+          cat > "$init_dir/noteboard.gradle" <<'EOF'
+          def centralMirror = "https://maven-central.storage-download.googleapis.com/maven2/"
+          beforeSettings { settings ->
+              settings.pluginManagement.repositories.maven { url = centralMirror }
+              settings.pluginManagement.repositories.gradlePluginPortal()
+          }
+          beforeProject { project ->
+              project.buildscript.repositories.maven { url = centralMirror }
+              project.repositories.maven { url = centralMirror }
+          }
+          EOF
+
       - name: Build APK
         run: pnpm tauri android build --apk --target aarch64
 
@@ -430,7 +476,8 @@ jobs:
 
       # 标签发布：上传到 Windows 任务创建的同一 Release
       - name: Upload to release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: inputs.repair_tag != '' || startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${GITHUB_REF_NAME}" "${{ steps.apk.outputs.path }}" --clobber
+          RELEASE_TAG: ${{ inputs.repair_tag || github.ref_name }}
+        run: gh release upload "$RELEASE_TAG" "${{ steps.apk.outputs.path }}" --clobber
