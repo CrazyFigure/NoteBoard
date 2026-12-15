@@ -376,6 +376,8 @@ export interface EditorSettings {
   showLineEndings: boolean;
   // 允许进入列编辑模式（缺省视为 true；关闭时已进入的编辑器立即退出）
   enableColumnEdit?: boolean;
+  // 桌面端 Markdown 悬浮切换按钮，旧配置默认开启。
+  showMarkdownModeToggle?: boolean;
   // 可视化模式中代码块默认展开（缺省视为 true；仅影响显示，不写入文件）
   codeBlockDefaultExpanded?: boolean;
   // 可视化模式中折叠块 <details> 默认展开（缺省视为 false；源码带 open 属性时始终展开）

@@ -1148,6 +1148,18 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                     />
                   </div>
 
+                  {/* 移动端通过更多菜单切换，没有悬浮按钮。 */}
+                  {!IS_MOBILE_UI && (
+                    <SettingsToggleRow
+                      settingId="showMarkdownModeToggle"
+                      compact
+                      title="显示悬浮模式切换按钮"
+                      description="鼠标靠近编辑器左下角时显示。关闭后仍可点击状态栏切换可视化和源码模式"
+                      checked={settings.editor.showMarkdownModeToggle ?? true}
+                      onChange={(checked) => setEditor({ showMarkdownModeToggle: checked })}
+                    />
+                  )}
+
                   {/* 可视化模式中代码块 / 折叠块的初始展开状态（仅影响显示，不写入文件） */}
                   <SettingsToggleRow
                     settingId="codeBlockExpanded"

@@ -11,37 +11,112 @@ interface MarkdownModeToggleProps {
   onToggle: (mode?: 'visual' | 'source') => void;
 }
 
+/** 仅测量命中位置前后各一个字符，避免大段落、全文选区产生大量布局矩形。 */
+function textNearPoint(root: HTMLElement, x: number, y: number, area: DOMRect): boolean {
+  // WebKit 旧版本只提供 caretRangeFromPoint。
+  const caret = document.caretPositionFromPoint?.(x, y);
+  const fallback = caret ? null : document.caretRangeFromPoint?.(x, y);
+  const node = caret?.offsetNode ?? fallback?.startContainer;
+  const offset = caret?.offset ?? fallback?.startOffset ?? 0;
+  if (!(node instanceof Text) || !root.contains(node)) return false;
+  const range = document.createRange();
+  range.setStart(node, Math.max(0, offset - 1));
+  range.setEnd(node, Math.min(node.length, offset + 1));
+  return Array.from(range.getClientRects()).some((r) => intersects(r, area));
+}
+
+/** 预留淡入缩放和位移的空间，避免紧邻文字的按钮闪现。 */
+function intersects(a: DOMRect, b: DOMRect) {
+  return a.right >= b.left - 5 && a.left <= b.right + 5 && a.bottom >= b.top - 7 && a.top <= b.bottom + 2;
+}
+
+/** 在胶囊覆盖的可见区域抽样，与文档长度无关。空行也要避开正在编辑的插入光标。 */
+function overlapsContent(root: HTMLElement, rect: DOMRect) {
+  const selection = window.getSelection();
+  if (selection?.isCollapsed && selection.rangeCount && root.contains(selection.anchorNode)
+    && intersects(selection.getRangeAt(0).getBoundingClientRect(), rect)) return true;
+
+  for (const y of [rect.top - 3, rect.top + rect.height / 2, rect.bottom]) {
+    for (const x of [rect.left + 8, rect.left + rect.width / 2, rect.right - 8]) {
+      if (textNearPoint(root, x, y, rect)) return true;
+    }
+  }
+  return false;
+}
+
 export function MarkdownModeToggle({ viewMode, onToggle }: MarkdownModeToggleProps) {
-  // 是否处于左下角热区内
+  // 鼠标位于左下角热区且没有触发避让
   const [inHotZone, setInHotZone] = useState(false);
   // 是否直接悬停在胶囊按钮本体上
   const [isHovered, setIsHovered] = useState(false);
   // 是否获得键盘焦点
   const [isFocused, setIsFocused] = useState(false);
-  const hotZoneRef = useRef<HTMLDivElement>(null);
+  const capsuleRef = useRef<HTMLDivElement>(null);
 
-  // 悬浮热区检测：鼠标移动靠近左下角 200×120px 区域时唤出
+  // 只监听当前编辑区。滚动、输入、拖选后撤销唤出，等待鼠标再次主动靠近。
   useEffect(() => {
-    const hotZone = hotZoneRef.current;
-    if (!hotZone) return;
-
-    const handleMouseMove = (e: MouseEvent) => {
-      const rect = hotZone.getBoundingClientRect();
-      const inside =
-        e.clientX >= rect.left &&
-        e.clientX <= rect.right &&
-        e.clientY >= rect.top &&
-        e.clientY <= rect.bottom;
-      setInHotZone(inside);
+    const capsule = capsuleRef.current;
+    const root = capsule?.parentElement;
+    if (!root || !capsule) return;
+    let frame = 0;
+    let forced = false;
+    let shown = false;
+    const hide = () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      forced = false;
+      if (!shown) return;
+      shown = false;
+      setInHotZone(false);
+      setIsHovered(false);
     };
 
-    document.addEventListener('mousemove', handleMouseMove);
+    // 每帧最多测量一次。底部 10px 是主动唤出入口，向上移到按钮时保持可点击。
+    const move = (event: PointerEvent) => {
+      if (event.pointerType === 'touch' || event.buttons) return hide();
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const box = root.getBoundingClientRect();
+        const x = event.clientX - box.left;
+        const bottom = box.bottom - event.clientY;
+        if (x < 0 || x > 200 || bottom < 0 || bottom > 120) return hide();
+        const rect = capsule.getBoundingClientRect();
+        forced = bottom <= 10 || (forced && event.clientY >= rect.top - 4 && event.clientX <= rect.right + 6);
+        if (!forced && !capsule.contains(event.target as Node)) {
+          // 首次显示前检查按钮下方；显示后按钮本身会参与命中测试，仅检查指针附近。
+          const pointer = new DOMRect(event.clientX - 5, event.clientY - 5, 10, 10);
+          if (textNearPoint(root, event.clientX, event.clientY, pointer)) return hide();
+          if (!shown && overlapsContent(root, rect)) return hide();
+        }
+        if (shown) return;
+        shown = true;
+        setInHotZone(true);
+      });
+    };
+    const down = (event: PointerEvent) => {
+      if (!capsule.contains(event.target as Node)) hide();
+    };
+    root.addEventListener('pointermove', move);
+    root.addEventListener('pointerdown', down);
+    root.addEventListener('pointerleave', hide);
+    root.addEventListener('scroll', hide, true);
+    root.addEventListener('keydown', hide);
+    document.addEventListener('selectionchange', hide);
+    window.addEventListener('resize', hide);
     return () => {
-      document.removeEventListener('mousemove', handleMouseMove);
+      cancelAnimationFrame(frame);
+      root.removeEventListener('pointermove', move);
+      root.removeEventListener('pointerdown', down);
+      root.removeEventListener('pointerleave', hide);
+      root.removeEventListener('scroll', hide, true);
+      root.removeEventListener('keydown', hide);
+      document.removeEventListener('selectionchange', hide);
+      window.removeEventListener('resize', hide);
     };
   }, []);
 
-  const isHighlighted = isHovered || isFocused;
+  const isHighlighted = (inHotZone && isHovered) || isFocused;
   const isVisible = isHighlighted || inHotZone;
 
   // 动态视觉透明度与位移动效（默认 0，靠近热区 0.75，悬停/聚焦 1）
@@ -54,23 +129,9 @@ export function MarkdownModeToggle({ viewMode, onToggle }: MarkdownModeTogglePro
 
   return (
     <>
-      {/* 左下角不可见感应热区 200×120px，便于鼠标移向左下角时平滑唤出 */}
-      <div
-        ref={hotZoneRef}
-        className="nb-md-mode-toggle"
-        style={{
-          position: 'absolute',
-          bottom: 0,
-          left: 0,
-          width: 200,
-          height: 120,
-          zIndex: 24,
-          pointerEvents: 'none',
-        }}
-      />
-
       {/* 悬浮胶囊组件本体 */}
       <div
+        ref={capsuleRef}
         className="nb-md-mode-toggle"
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
@@ -111,7 +172,7 @@ export function MarkdownModeToggle({ viewMode, onToggle }: MarkdownModeTogglePro
             onClick={() => {
               if (viewMode !== 'visual') onToggle('visual');
             }}
-            onFocus={() => setIsFocused(true)}
+            onFocus={(event) => setIsFocused(event.currentTarget.matches(':focus-visible'))}
             onBlur={() => setIsFocused(false)}
             aria-label="切换至可视化模式"
             style={{
@@ -176,7 +237,7 @@ export function MarkdownModeToggle({ viewMode, onToggle }: MarkdownModeTogglePro
             onClick={() => {
               if (viewMode !== 'source') onToggle('source');
             }}
-            onFocus={() => setIsFocused(true)}
+            onFocus={(event) => setIsFocused(event.currentTarget.matches(':focus-visible'))}
             onBlur={() => setIsFocused(false)}
             aria-label="切换至源码模式"
             style={{

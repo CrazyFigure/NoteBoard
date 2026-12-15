@@ -109,6 +109,7 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { id: 'tabSize', tab: 'editor', section: '代码与纯文本', label: 'Tab 缩进宽度', keywords: ['缩进', '空格数'] },
   { id: 'insertSpaces', tab: 'editor', section: '代码与纯文本', label: '空格代替 Tab', keywords: ['缩进', '制表符'] },
   { id: 'defaultViewMode', tab: 'editor', section: 'Markdown', label: 'Markdown 默认视图模式', keywords: ['源码模式', '可视化', '所见即所得'] },
+  { id: 'showMarkdownModeToggle', tab: 'editor', section: 'Markdown', label: '显示悬浮模式切换按钮', keywords: ['可视化', '源码', '左下角', '遮挡'], available: NOT_MOBILE },
   { id: 'codeBlockExpanded', tab: 'editor', section: 'Markdown', label: '代码块默认展开', keywords: ['收起代码块', '折叠代码'] },
   { id: 'detailsExpanded', tab: 'editor', section: 'Markdown', label: '折叠块默认展开', keywords: ['details', '折叠'] },
   { id: 'outlinePosition', tab: 'editor', section: 'Markdown', label: 'Markdown 大纲位置', keywords: ['大纲', '目录', 'toc'] },

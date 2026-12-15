@@ -802,6 +802,11 @@ input[type="checkbox"]:not(.nb-raw-checkbox):focus-visible {
  * Markdown 正文排版
  * ═════════════════════════════════════════════════════════ */
 
+/* 为悬浮按钮及底部间距留出可滚动空间，不向 Markdown 插入空行。 */
+.nb-md-with-toggle {
+  --nb-mode-clearance: 64px;
+}
+
 .ProseMirror:not(.nb-bitable-rte-prose) {
   font-family: var(--content-font-family);
   font-size: var(--content-font-size);

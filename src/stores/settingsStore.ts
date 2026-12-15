@@ -110,6 +110,7 @@ export const DEFAULT_SETTINGS: Settings = {
     showWhitespace: false,
     showLineEndings: false,
     enableColumnEdit: true,
+    showMarkdownModeToggle: true,
     codeBlockDefaultExpanded: true,
     detailsDefaultExpanded: false,
     bitableSubtaskDefaultCollapsed: false,
