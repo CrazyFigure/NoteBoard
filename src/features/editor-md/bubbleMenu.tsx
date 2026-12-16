@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { handleLinkClick } from './linkHandler';
 import { normalizeHighlightAttributes } from './markdownInlineMarks';
-import { activeBlockAlign, canChangeBlockIndent, canSetBlockAlign, changeBlockIndent, setBlockAlign } from './blockFormat';
+import { activeBlockAlign, canChangeBlockIndent, canSetBlockAlign, changeBlockIndent, setBlockAlign, type BlockAlign } from './blockFormat';
 import { ALIGN_OPTIONS, AlignIcon, INDENT_OPTIONS, TextColorGrid, TextColorIcon } from './formatPickers';
 import { useWindowStore } from '../../stores/windowStore';
 import { Tooltip } from '../../components/Tooltip';
@@ -64,6 +64,8 @@ function BubbleButton({ icon, onClick, active, title, danger }: BubbleButtonProp
   const btn = (
     <button
       type="button"
+      data-active={active ? 'true' : 'false'}
+      aria-pressed={typeof active === 'boolean' ? active : undefined}
       onMouseDown={(e) => {
         e.preventDefault();
         setPressed(true);
@@ -187,6 +189,7 @@ function BubbleDropdown({
       <Tooltip content={tip} side="top" sideOffset={6} disabled={open}>
         <button
           type="button"
+          data-active={active ? 'true' : 'false'}
           // 阻止默认行为，保留编辑器选区
           onMouseDown={(e) => {
             e.preventDefault();
@@ -406,6 +409,60 @@ function isCellSelection(selection: unknown): boolean {
 /** 悬浮菜单外层容器样式：独立提升层叠顺序，避免被整块选区底板（.nb-sel-block::after）覆盖染色；模块级常量保持引用稳定 */
 const BUBBLE_MENU_CONTAINER_STYLE: CSSProperties = { zIndex: 1000 };
 
+interface BubbleMenuFormatState {
+  align: BlockAlign;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  strike: boolean;
+  code: boolean;
+  textColor: boolean;
+  textColorValue: string | null;
+  highlight: boolean;
+  highlightColor: string | null;
+  link: boolean;
+  linkHref: string;
+}
+
+/** 读取选区气泡菜单所需的格式化状态快照 */
+function readBubbleMenuFormatState(editor: Editor): BubbleMenuFormatState {
+  const textColorValue = editor.getAttributes('textColor').color;
+  const highlightColor = editor.getAttributes('highlight').color;
+  const linkHref = editor.getAttributes('link').href;
+  return {
+    align: activeBlockAlign(editor),
+    bold: editor.isActive('bold'),
+    italic: editor.isActive('italic'),
+    underline: editor.isActive('underline'),
+    strike: editor.isActive('strike'),
+    code: editor.isActive('code'),
+    textColor: editor.isActive('textColor'),
+    textColorValue: typeof textColorValue === 'string' ? textColorValue : null,
+    highlight: editor.isActive('highlight'),
+    highlightColor: typeof highlightColor === 'string' ? highlightColor : null,
+    link: editor.isActive('link'),
+    linkHref: typeof linkHref === 'string' ? linkHref : '',
+  };
+}
+
+/** 判断两次格式快照是否完全一致，避免无关事务触发重渲染 */
+function isSameBubbleMenuFormatState(a: BubbleMenuFormatState, b: BubbleMenuFormatState): boolean {
+  return (
+    a.align === b.align &&
+    a.bold === b.bold &&
+    a.italic === b.italic &&
+    a.underline === b.underline &&
+    a.strike === b.strike &&
+    a.code === b.code &&
+    a.textColor === b.textColor &&
+    a.textColorValue === b.textColorValue &&
+    a.highlight === b.highlight &&
+    a.highlightColor === b.highlightColor &&
+    a.link === b.link &&
+    a.linkHref === b.linkHref
+  );
+}
+
 /** 选中文本浮层菜单组件 */
 export function EditorBubbleMenu({
   editor,
@@ -416,6 +473,8 @@ export function EditorBubbleMenu({
 }) {
   // 当前展开的下拉面板（同一时间只展开一个）
   const [openPanel, setOpenPanel] = useState<'align' | 'textColor' | 'highlight' | null>(null);
+  const openPanelRef = useRef(openPanel);
+  openPanelRef.current = openPanel;
   const closePanel = useCallback(() => setOpenPanel(null), []);
   // 各下拉的开关回调保持稳定引用，避免每次渲染重新注册外部点击监听
   const panelToggles = useMemo(() => ({
@@ -440,6 +499,40 @@ export function EditorBubbleMenu({
   const pointerSelectingRef = useRef(false);
   // 自定义插件键，供松开鼠标时派发 show 事务（默认键每个实例自动生成，外部无法引用）
   const [pluginKey] = useState(() => new PluginKey('nbBubbleMenu'));
+  // 订阅编辑器事务同步按钮激活状态（TipTap v3 默认不在事务时重渲染宿主）
+  const [formatState, setFormatState] = useState<BubbleMenuFormatState>(() => readBubbleMenuFormatState(editor));
+  const formatStateRef = useRef(formatState);
+  formatStateRef.current = formatState;
+  const syncFormatState = useCallback(() => {
+    if (editor.isDestroyed) return;
+    // 选区折叠时浮层处于隐藏态：仅在仍有残留下拉面板时收起，避免普通打字热路径产生额外采样与渲染
+    if (editor.state?.selection?.empty) {
+      if (openPanelRef.current !== null) setOpenPanel(null);
+      return;
+    }
+    // 鼠标按住拖选期间浮层尚未显示，松开后再按最终选区同步
+    if (pointerSelectingRef.current) return;
+    const next = readBubbleMenuFormatState(editor);
+    if (isSameBubbleMenuFormatState(formatStateRef.current, next)) return;
+    formatStateRef.current = next;
+    setFormatState(next);
+  }, [editor]);
+
+  useEffect(() => {
+    if (typeof editor.on !== 'function' || typeof editor.off !== 'function') return;
+    // 切换编辑器实例或首次订阅时对齐当前状态（包括空选区复位）
+    if (!editor.isDestroyed) {
+      const next = readBubbleMenuFormatState(editor);
+      if (!isSameBubbleMenuFormatState(formatStateRef.current, next)) {
+        formatStateRef.current = next;
+        setFormatState(next);
+      }
+    }
+    editor.on('transaction', syncFormatState);
+    return () => {
+      editor.off('transaction', syncFormatState);
+    };
+  }, [editor, syncFormatState]);
 
   // TipTap 3.30 的 BubbleMenu 会在 shouldShow/options 引用变化时派发更新事务。
   // 选区变化期间若每次渲染都创建新对象，会形成 React → TipTap 事务 → React 的
@@ -483,6 +576,7 @@ export function EditorBubbleMenu({
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         if (editor.isDestroyed) return;
+        syncFormatState();
         if (!shouldShow({ editor, state: editor.state })) return;
         // 插件处理 show 时先定位后显示，隐藏态下定位会被跳过，显示后需再补一次定位
         editor.view.dispatch(editor.state.tr.setMeta(pluginKey, 'show'));
@@ -504,7 +598,7 @@ export function EditorBubbleMenu({
       window.removeEventListener('mouseup', handleMouseUp, true);
       window.removeEventListener('blur', handleBlur);
     };
-  }, [editor, shouldShow, pluginKey]);
+  }, [editor, shouldShow, pluginKey, syncFormatState]);
 
   const menuElementRef = useRef<HTMLDivElement>(null);
   const bubbleMenuOptions = useMemo(() => ({
@@ -564,7 +658,7 @@ export function EditorBubbleMenu({
         {/* 缩进和对齐下拉：触发图标随当前对齐方式变化 */}
         <BubbleDropdown
           tip="缩进和对齐"
-          icon={<AlignIcon align={activeBlockAlign(editor)} />}
+          icon={<AlignIcon align={formatState.align} />}
           open={openPanel === 'align'}
           onOpenChange={panelToggles.align}
           // 位于菜单最左侧：面板与按钮左对齐，避免居中展开时越出窄屏左边缘
@@ -579,25 +673,25 @@ export function EditorBubbleMenu({
           title={formatShortcut('粗体 (Ctrl+B)')}
           icon={<Bold size={16} />}
           onClick={() => editor.chain().focus().toggleBold().run()}
-          active={editor.isActive('bold')}
+          active={formatState.bold}
         />
         <BubbleButton
           title={formatShortcut('斜体 (Ctrl+I)')}
           icon={<Italic size={16} />}
           onClick={() => editor.chain().focus().toggleItalic().run()}
-          active={editor.isActive('italic')}
+          active={formatState.italic}
         />
         <BubbleButton
           title={formatShortcut('下划线 (Ctrl+U)')}
           icon={<Underline size={16} />}
           onClick={() => editor.chain().focus().toggleUnderline().run()}
-          active={editor.isActive('underline')}
+          active={formatState.underline}
         />
         <BubbleButton
           title={formatShortcut('删除线 (Ctrl+Shift+X)')}
           icon={<Strikethrough size={16} />}
           onClick={() => editor.chain().focus().toggleStrike().run()}
-          active={editor.isActive('strike')}
+          active={formatState.strike}
         />
 
         <MenuDivider />
@@ -606,19 +700,19 @@ export function EditorBubbleMenu({
           title="行内代码"
           icon={<Code size={16} />}
           onClick={() => editor.chain().focus().toggleCode().run()}
-          active={editor.isActive('code')}
+          active={formatState.code}
         />
 
         {/* 字体颜色按钮与色板：色条显示当前颜色 */}
         <BubbleDropdown
           tip="字体颜色"
-          icon={<TextColorIcon color={editor.getAttributes('textColor').color} />}
-          active={editor.isActive('textColor')}
+          icon={<TextColorIcon color={formatState.textColorValue} />}
+          active={formatState.textColor}
           open={openPanel === 'textColor'}
           onOpenChange={panelToggles.textColor}
         >
           <TextColorGrid
-            activeColor={editor.getAttributes('textColor').color}
+            activeColor={formatState.textColorValue}
             onSelect={(color) => {
               editor.chain().focus().setMark('textColor', { color }).run();
               closePanel();
@@ -634,7 +728,7 @@ export function EditorBubbleMenu({
         <BubbleDropdown
           tip="文本高亮"
           icon={<Highlighter size={16} />}
-          active={editor.isActive('highlight')}
+          active={formatState.highlight}
           open={openPanel === 'highlight'}
           onOpenChange={panelToggles.highlight}
         >
@@ -662,12 +756,12 @@ export function EditorBubbleMenu({
               });
             }
           }}
-          active={editor.isActive('link')}
+          active={formatState.link}
         />
 
-        {editor.isActive('link') && (
+        {formatState.link && (
           <BubbleButton
-            title={`打开链接: ${editor.getAttributes('link').href || ''}`}
+            title={`打开链接: ${formatState.linkHref}`}
             icon={<ExternalLink size={15} />}
             onClick={() => {
               const href = editor.getAttributes('link').href;

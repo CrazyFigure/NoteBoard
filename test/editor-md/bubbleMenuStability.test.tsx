@@ -9,6 +9,7 @@ import type { PluginKey } from '@tiptap/pm/state';
 import { EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { EditorBubbleMenu } from '../../src/features/editor-md/bubbleMenu';
+import { SafeMarkdownHighlight, TextColor } from '../../src/features/editor-md/markdownInlineMarks';
 
 const bubbleProps = vi.hoisted(() => [] as Array<{ shouldShow: unknown; options: unknown; pluginKey: unknown; style: unknown }>);
 
@@ -22,6 +23,27 @@ vi.mock('@tiptap/react/menus', () => ({
 vi.mock('../../src/components/Tooltip', () => ({
   Tooltip: ({ children }: { children: React.ReactNode }) => children,
 }));
+
+// jsdom 未实现 Range 几何接口，TipTap focus() 触发的 scrollIntoView 需要它们
+if (typeof Range !== 'undefined') {
+  if (!Range.prototype.getClientRects) {
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  }
+  if (!Range.prototype.getBoundingClientRect) {
+    Range.prototype.getBoundingClientRect = () =>
+      ({
+        top: 0,
+        bottom: 0,
+        left: 0,
+        right: 0,
+        width: 0,
+        height: 0,
+        x: 0,
+        y: 0,
+        toJSON: () => {},
+      }) as DOMRect;
+  }
+}
 
 beforeEach(() => {
   bubbleProps.length = 0;
@@ -139,5 +161,155 @@ it('鼠标按住拖选期间不显示菜单，松开后按最终选区显示', a
     await act(async () => root.unmount());
     editor.destroy();
     host.remove();
+  }
+});
+
+async function mountBubbleEditor(content = '<p>测试文档</p><p>测试文档</p>') {
+  const editor = new Editor({
+    extensions: [StarterKit, SafeMarkdownHighlight.configure({ multicolor: true }), TextColor],
+    content,
+  });
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  await act(async () => {
+    root.render(
+      <div style={{ overflowY: 'auto' }}>
+        <EditorBubbleMenu editor={editor} />
+        <EditorContent editor={editor} />
+      </div>,
+    );
+  });
+  const cleanup = async () => {
+    await act(async () => root.unmount());
+    editor.destroy();
+    host.remove();
+  };
+  return { editor, host, cleanup };
+}
+
+function getButton(host: HTMLElement, selector: string): HTMLButtonElement {
+  const button = host.querySelector(selector);
+  expect(button).toBeInstanceOf(HTMLButtonElement);
+  return button as HTMLButtonElement;
+}
+
+it('高亮后再选中未高亮文本（含拖选）时，文本高亮按钮激活态应同步复位', async () => {
+  const { editor, host, cleanup } = await mountBubbleEditor();
+  try {
+    expect(editor.state.doc.textBetween(3, 5)).toBe('文档');
+    expect(editor.state.doc.textBetween(9, 11)).toBe('文档');
+
+    const highlightButton = () => getButton(host, 'button[aria-label="文本高亮"]');
+
+    await act(async () => {
+      editor.commands.setTextSelection({ from: 3, to: 5 });
+    });
+    expect(highlightButton().getAttribute('data-active')).toBe('false');
+
+    await act(async () => {
+      highlightButton().click();
+    });
+    await act(async () => {
+      getButton(host, 'button[aria-label="柠檬黄"]').click();
+    });
+    expect(highlightButton().getAttribute('data-active')).toBe('true');
+
+    // 模拟鼠标拖选第二段未高亮文本：拖选期间暂不同步，松开后按新选区同步复位
+    vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(null);
+    await act(async () => {
+      editor.view.dom.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      editor.commands.setTextSelection({ from: 9, to: 11 });
+      window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+    });
+    expect(highlightButton().getAttribute('data-active')).toBe('false');
+
+    // 切回第一段已高亮文本时，按钮重新显示激活态；清除高亮后立即复位
+    await act(async () => {
+      editor.commands.setTextSelection({ from: 3, to: 5 });
+    });
+    expect(highlightButton().getAttribute('data-active')).toBe('true');
+
+    await act(async () => {
+      highlightButton().click();
+    });
+    const clearButton = Array.from(host.querySelectorAll('button')).find((btn) => btn.textContent?.includes('清除高亮'));
+    expect(clearButton).toBeInstanceOf(HTMLButtonElement);
+    await act(async () => {
+      (clearButton as HTMLButtonElement).click();
+    });
+    expect(highlightButton().getAttribute('data-active')).toBe('false');
+  } finally {
+    await cleanup();
+  }
+});
+
+it('粗体与字体颜色按钮在点击及跨选区切换时应保持状态同步', async () => {
+  const { editor, host, cleanup } = await mountBubbleEditor();
+  try {
+    const boldButton = () => getButton(host, 'button[aria-label^="粗体"]');
+    const textColorButton = () => getButton(host, 'button[aria-label="字体颜色"]');
+
+    await act(async () => {
+      editor.commands.setTextSelection({ from: 3, to: 5 });
+    });
+    await act(async () => {
+      boldButton().click();
+    });
+    expect(boldButton().getAttribute('data-active')).toBe('true');
+
+    await act(async () => {
+      editor.commands.setTextSelection({ from: 9, to: 11 });
+    });
+    expect(boldButton().getAttribute('data-active')).toBe('false');
+
+    await act(async () => {
+      editor.commands.setTextSelection({ from: 3, to: 5 });
+    });
+    await act(async () => {
+      textColorButton().click();
+    });
+    await act(async () => {
+      getButton(host, 'button[aria-label="红色"]').click();
+    });
+    expect(textColorButton().getAttribute('data-active')).toBe('true');
+
+    await act(async () => {
+      editor.commands.setTextSelection({ from: 9, to: 11 });
+    });
+    expect(textColorButton().getAttribute('data-active')).toBe('false');
+  } finally {
+    await cleanup();
+  }
+});
+
+it('空选区连续输入不触发额外菜单重渲染，且收起选区时自动关闭已展开面板', async () => {
+  const { editor, host, cleanup } = await mountBubbleEditor();
+  try {
+    const highlightButton = () => getButton(host, 'button[aria-label="文本高亮"]');
+    const rendersAtIdle = bubbleProps.length;
+
+    for (let index = 0; index < 5; index += 1) {
+      await act(async () => {
+        editor.commands.insertContent('a');
+      });
+    }
+    expect(bubbleProps).toHaveLength(rendersAtIdle);
+
+    await act(async () => {
+      editor.commands.setTextSelection({ from: 1, to: 3 });
+    });
+    await act(async () => {
+      highlightButton().click();
+    });
+    expect(highlightButton().getAttribute('aria-expanded')).toBe('true');
+
+    await act(async () => {
+      editor.commands.setTextSelection(1);
+    });
+    expect(highlightButton().getAttribute('aria-expanded')).toBe('false');
+  } finally {
+    await cleanup();
   }
 });
