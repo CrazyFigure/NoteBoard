@@ -313,3 +313,19 @@ it('空选区连续输入不触发额外菜单重渲染，且收起选区时自�
     await cleanup();
   }
 });
+
+// 触屏选区手柄或键盘可在不点击菜单外部的情况下改变选区，行内格式相同也要更新段落操作权限。
+it('对齐面板展开时从正文切到列表，及时禁用对齐操作', async () => {
+  const { editor, host, cleanup } = await mountBubbleEditor('<p>正文</p><ul><li><p>列表</p></li></ul>');
+  try {
+    await act(async () => { editor.commands.setTextSelection({ from: 1, to: 3 }); });
+    await act(async () => { getButton(host, 'button[aria-label="缩进和对齐"]').click(); });
+    const align = () => getButton(host, 'button[role="menuitem"]');
+    expect(align().disabled).toBe(false);
+    await act(async () => { editor.commands.setTextSelection({ from: 7, to: 9 }); });
+    expect(editor.state.doc.textBetween(7, 9)).toBe('列表');
+    expect(align().disabled).toBe(true);
+  } finally {
+    await cleanup();
+  }
+});

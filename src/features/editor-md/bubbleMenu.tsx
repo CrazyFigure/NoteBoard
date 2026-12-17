@@ -4,6 +4,7 @@
 
 import { useState, useEffect, useRef, useMemo, useCallback, type CSSProperties, type ReactNode } from 'react';
 import { type Editor } from '@tiptap/core';
+import { useEditorState } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import { NodeSelection, PluginKey, type Selection } from '@tiptap/pm/state';
 import {
@@ -256,8 +257,16 @@ function BubbleDropdown({
 
 /** 缩进和对齐面板：左 / 中 / 右对齐（列表项、表格内不可用）+ 增加 / 减少缩进 */
 function AlignIndentPanel({ editor, onDone }: { editor: Editor; onDone: () => void }) {
-  const alignable = canSetBlockAlign(editor);
-  const currentAlign = activeBlockAlign(editor);
+  // 仅在面板展开时订阅段落操作权限。正文和列表的行内样式可能完全相同，但允许的操作不同。
+  const { alignable, currentAlign, canIndent, canOutdent } = useEditorState({
+    editor,
+    selector: ({ editor: current }) => ({
+      alignable: canSetBlockAlign(current),
+      currentAlign: activeBlockAlign(current),
+      canIndent: canChangeBlockIndent(current, 1),
+      canOutdent: canChangeBlockIndent(current, -1),
+    }),
+  });
   return (
     <>
       {ALIGN_OPTIONS.map(({ align, label, Icon }) => (
@@ -280,7 +289,7 @@ function AlignIndentPanel({ editor, onDone }: { editor: Editor; onDone: () => vo
           item={{
             label,
             icon: <Icon size={15} />,
-            disabled: !canChangeBlockIndent(editor, delta),
+            disabled: delta > 0 ? !canIndent : !canOutdent,
             onClick: () => changeBlockIndent(editor, delta),
           }}
           onDone={onDone}
