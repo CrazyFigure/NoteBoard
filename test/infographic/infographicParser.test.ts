@@ -67,6 +67,16 @@ data:
     }
   });
 
+  test('内置统计图两组柱高都按数字数组解析，保留文本字段', () => {
+    const template = INFOGRAPHIC_TEMPLATES.find((item) => item.id === 'chart')!;
+    const { data } = parseInfographicCode(template.code.replace(/^title:.*$/m, 'title: [86, 52]'));
+    expect(data?.title).toBe('[86, 52]');
+    expect(data?.chart?.series?.map((series) => series.data)).toEqual([
+      [86, 52, 43, 38, 29],
+      [64, 41, 35, 27, 21],
+    ]);
+  });
+
   test('对比矩阵 (Comparison) 解析', () => {
     const compYaml = `type: comparison
 title: 架构方案对比

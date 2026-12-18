@@ -42,7 +42,7 @@ export function parseYamlSimple(text: string): Record<string, unknown> {
         const colonIdx = itemContent.indexOf(':');
         const key = itemContent.slice(0, colonIdx).trim();
         let val: unknown = itemContent.slice(colonIdx + 1).trim();
-        val = parsePrimitiveValue(val as string);
+        val = parsePrimitiveValue(val as string, key);
 
         const newObj: Record<string, unknown> = { [key]: val };
         list.push(newObj);
@@ -80,7 +80,7 @@ export function parseYamlSimple(text: string): Record<string, unknown> {
         stack.push({ indent, obj: newChild });
       } else {
         // 普通常规键值对
-        const parsedVal = parsePrimitiveValue(rawVal);
+        const parsedVal = parsePrimitiveValue(rawVal, key);
         if (!Array.isArray(currentContext)) {
           currentContext[key] = parsedVal;
         }
@@ -92,7 +92,17 @@ export function parseYamlSimple(text: string): Record<string, unknown> {
 }
 
 /** 解析基础值（字符串、数字、布尔值、引号脱壳） */
-function parsePrimitiveValue(val: string): unknown {
+function parsePrimitiveValue(val: string, key?: string): unknown {
+  // 统计图内置模板以行内数组保存数值，不能把整段文本逐字符当作柱高。标题、标签和带引号的文本保持原样。
+  if (key === 'data' && val.startsWith('[') && val.endsWith(']')) {
+    const body = val.slice(1, -1).trim();
+    if (!body) return [];
+    const numbers = body.split(',').map((part) => part.trim());
+    if (numbers.every((part) => /^-?\d+(?:\.\d+)?$/.test(part) && Number.isFinite(Number(part)))) {
+      return numbers.map(Number);
+    }
+  }
+
   if (val === 'true') return true;
   if (val === 'false') return false;
   if (val === 'null' || val === '~') return null;
