@@ -14,7 +14,7 @@ from pypdf import PdfReader
 
 output = Path("test-results", sys.argv[1]).resolve()
 output.mkdir(parents=True, exist_ok=True)
-samples = ["10", "50", "100", "mixed", "images", "500", "1024"] + [f"repeat{i}" for i in range(10)]
+samples = ["10", "50", "100", "charts", "charts-long", "mixed", "images", "500", "1024"] + [f"repeat{i}" for i in range(10)]
 reports = []
 
 
@@ -111,6 +111,13 @@ for row in reports:
         issues.append(name + " 正文不完整")
     if name not in ("images", "mixed") and (not all(row["chars"]) or text.count("123456789") != row["paragraphs"] * 5):
         issues.append(name + " 空白页、重复或缺失正文")
+    if name.startswith("charts"):
+        groups = len(row["markers"]) // 3
+        if row["blocks"] != dict(flows=groups, info=groups, math=groups, maps=groups, placeholders=0):
+            issues.append(name + " 图表尚未渲染完成")
+    for marker in row.get("markers", []):
+        if marker not in text:
+            issues.append(name + " 图表缺失 " + marker)
     if name == "50" and (row["size"] > 5 * 1024**2 or row["total"] > 10000):
         issues.append("50 KB 超出体积或时间预算")
     if name == "images" and (not images or max(dim[0] for dim in images.values()) > 1290):

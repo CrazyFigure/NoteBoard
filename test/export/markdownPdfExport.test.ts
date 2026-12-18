@@ -463,3 +463,26 @@ describe('PDF 位图与任务边界', () => {
     }
   });
 });
+
+test('同一文档打印多张流程图时，箭头、渐变与符号指向各自副本，原图不变', async () => {
+  const { isolatePrintSvgResources } = await import('../../src/features/export/printSvg');
+  const svg = `<svg><defs><linearGradient id="paint"/><symbol id="icon"/></defs>
+    <marker id="arrow"/><path marker-end="url(#arrow)" style="fill:url('#paint')"/>
+    <use href="#icon"/><a href="https://example.com/#icon"></a></svg>`;
+  const source = document.createElement('div');
+  source.innerHTML = svg.repeat(2);
+  const clone = source.cloneNode(true) as HTMLElement;
+  isolatePrintSvgResources(clone);
+  const ids = new Set<string>();
+  for (const graph of clone.querySelectorAll('svg')) {
+    const id = graph.querySelector('marker')!.id;
+    ids.add(id);
+    const path = graph.querySelector('path')!;
+    expect(path.getAttribute('marker-end')).toBe('url(#' + id + ')');
+    expect(path.getAttribute('style')).toContain('url(#' + graph.querySelector('linearGradient')!.id + ')');
+    expect(graph.querySelector('use')!.getAttribute('href')).toBe('#' + graph.querySelector('symbol')!.id);
+    expect(graph.querySelector('a')!.getAttribute('href')).toBe('https://example.com/#icon');
+  }
+  expect(ids.size).toBe(2);
+  expect(source.querySelector('marker')!.id).toBe('arrow');
+});

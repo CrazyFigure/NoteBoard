@@ -44,11 +44,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: pnpm install --frozen-lockfile
       - run: python -m pip install pypdf==7.4.1 psutil==7.2.2
-      - run: node scripts/pdf-test/build.mjs
+      - run: node --max-old-space-size=6144 scripts/pdf-test/build.mjs
       - run: node scripts/pdf-test/build-host.mjs
       - run: python scripts/pdf-test/run.py ${{ matrix.revision }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: pdf-${{ matrix.revision }}
-          path: test-results/${{ matrix.revision }}/report.json
+          retention-days: 7
+          path: |
+            test-results/${{ matrix.revision }}/report.json
+            test-results/${{ matrix.revision }}/charts*.pdf
+            test-results/${{ matrix.revision }}/50.pdf

@@ -9,6 +9,7 @@
 //    否则 PDF 里会残留未渲染的占位。
 // 4. 暗色主题导出时改用亮色主题变量：纸张页边距固定为白色，深色正文铺在白纸上观感很差。
 
+import { isolatePrintSvgResources } from './printSvg';
 import { PAGE_HEIGHT, pairCanvases, prepareBitmaps } from './printBitmaps';
 import type { Editor } from '@tiptap/core';
 import { isTauri } from '@tauri-apps/api/core';
@@ -332,6 +333,7 @@ function mountPrintRoot(source: HTMLElement) {
   const pairs = pairCanvases(source, clone);
   syncLiveState(source, clone);
   cleanupClone(clone);
+  isolatePrintSvgResources(clone);
   root.appendChild(clone);
 
   document.body.appendChild(root);

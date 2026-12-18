@@ -27,15 +27,6 @@ async function sample(name) {
   if (name === 'mixed') {
     source.style.fontFamily = 'Georgia, serif';
     source.insertAdjacentHTML('beforeend', katex.renderToString('x^2 + y^2 = z^2'));
-    // 覆盖与 PlantUML 相同的静态 SVG 输出结构，以及信息图、思维导图的打印适配。
-    source.insertAdjacentHTML('beforeend', `
-      <div class="nb-diagram-container"><div class="nb-diagram-inline-svg">
-        <svg width="1600" height="400" viewBox="0 0 1600 400"><text x="100" y="200" font-size="48">PlantUML</text></svg>
-      </div></div>
-      <div class="nb-infographic-container"><div style="height:900px;overflow:auto">Infographic</div></div>
-      <div class="nb-md-mindmap-container"><div class="nb-md-mindmap-viewport" style="width:1400px;height:300px">
-        <div class="nb-mindmap-transform" style="transform:translate(0px,0px) scale(1)">Mindmap</div>
-      </div></div>`);
     const mermaid = (await import('mermaid')).default;
     mermaid.initialize({ startOnLoad: false });
     const { svg } = await mermaid.render('sampleGraph', 'graph LR; A-->B;');
@@ -61,20 +52,38 @@ async function sample(name) {
     }
   }
   source.insertAdjacentHTML('beforeend', '<p>ENDMARK</p>');
+  let charts;
+  if (name === 'charts' || name === 'charts-long') {
+    source.replaceChildren();
+    source.className = '';
+    document.documentElement.dataset.theme = name === 'charts-long' ? 'mo-ye' : 'chen-guang';
+    const { mountCharts } = await import('./charts.js');
+    charts = await mountCharts(source, paragraph, name === 'charts-long');
+    markdown = charts.markdown;
+  }
+  let blocks;
+  window.reportPrint = () => {
+    const printed = document.getElementById('nb-pdf-root');
+    const count = (selector) => printed.querySelectorAll(selector).length;
+    blocks = { flows: count('.nb-diagram-inline-svg svg'), maps: count('.nb-mindmap-transform'),
+      info: count('.nb-infographic-root'), math: count('.katex'), placeholders: count('.nb-md-mindmap-placeholder') };
+  };
   const start = performance.now();
   const defaultPath = window.output + '/' + name + '.pdf';
-  await exportMarkdownPdf(editor, { defaultPath });
+  await exportMarkdownPdf(charts?.editor ?? editor, { defaultPath });
   const total = performance.now() - start;
   const prepare = window.printStart - start;
   const native = total - prepare;
   if (document.querySelector('#nb-pdf-root')) throw Error('打印容器未清理');
   for (const img of source.querySelectorAll('img')) URL.revokeObjectURL(img.src);
-  await fetch('/', { method: 'POST', body: JSON.stringify({ name, md: size(markdown), bytes, prepare, native, total, paragraphs: markdown.split(paragraph).length - 1 }) });
+  charts?.dispose();
+  source.className = 'ProseMirror';
+  await fetch('/', { method: 'POST', body: JSON.stringify({ name, blocks, markers: charts?.markers, md: size(markdown), bytes, prepare, native, total, paragraphs: markdown.split(paragraph).length - 1 }) });
 }
 
-try {
+// 让入口模块先完成求值。编辑器会动态导入与入口共享的 KaTeX 模块，顶层 await 会造成循环等待。
+async function run() {
   for (const name of window.samples) await sample(name);
   await invoke('finish', { error: '' });
-} catch (e) {
-  await invoke('finish', { error: String(e) });
 }
+run().catch((error) => invoke('finish', { error: String(error) }));
