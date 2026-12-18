@@ -15,21 +15,26 @@ on:
       - 'src/features/editor-md/katexExtensions.tsx'
       - 'src/features/plantuml/plantumlExtension.tsx'
   workflow_dispatch:
+    inputs:
+      baseline:
+        description: 同时运行原版对照（大文件保护会中止异常任务）
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   pdf:
-    # 使用 Intel 运行器，避免 arm64 容量不足导致基线排队后被取消。
-    runs-on: macos-15-intel
+    runs-on: ${{ matrix.os }}
     env:
       CARGO_PROFILE_DEV_DEBUG: '0'
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        revision: [baseline, fixed]
+        os: [macos-15-intel, macos-latest]
+        revision: ${{ fromJSON(inputs.baseline && '["baseline","fixed"]' || '["fixed"]') }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -61,7 +66,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pdf-${{ matrix.revision }}
+          name: pdf-${{ matrix.os }}-${{ matrix.revision }}
           retention-days: 7
           path: |
             test-results/${{ matrix.revision }}/report.json

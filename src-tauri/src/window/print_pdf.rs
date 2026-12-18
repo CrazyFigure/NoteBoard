@@ -471,10 +471,13 @@ mod macos_impl {
                 }
             };
 
-        // 静默直出 PDF：隐藏系统打印与进度面板，并固定在主线程运行循环执行（避免 WKPrintingView 跨线程异常）
+        // WKWebView 的创建和异步启动仍在主线程，分页由 AppKit 的独立打印线程驱动。
+        // WebKit 的 WKPrintingView::knowsPageRange 在主线程走预览路径，分页未返回时会给出
+        // NSIntegerMax 页和 1×1 占位矩形。强制主线程静默打印会阻塞分页回调并连续写入空页。
+        // 独立打印线程会等待 WebKit 的真实页数和 PDF 数据，主线程可继续处理回调。
         print_operation.setShowsPrintPanel(false);
         print_operation.setShowsProgressPanel(false);
-        print_operation.setCanSpawnSeparateThread(false);
+        print_operation.setCanSpawnSeparateThread(true);
 
         // 显式初始化 WKPrintingView 的 frame 为纸张尺寸，防止 knowsPageRange 零尺寸报错与空白页
         if let Some(view) = print_operation.view() {

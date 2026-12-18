@@ -70,6 +70,16 @@ with ThreadingHTTPServer(("127.0.0.1", 1421), Handler) as server:
             count = 0
             while app.poll() is None:
                 # 基线同样限制磁盘占用，避免有缺陷的原生打印填满 CI 运行器。
+                # 首份 10 KiB 纯文本只有数页。对测试中途写出的 PDF 也检查，记录重复页证据。
+                if not reports:
+                    for f in [output / "10.pdf", *output.glob(".noteboard-pdf-*/print.pdf")]:
+                        try:
+                            if f.stat().st_size > 16 * 1024**2:
+                                with f.open("rb") as stream:
+                                    prefix = stream.read(4 * 1024**2)
+                                raise RuntimeError(f"首份样本超过 16 MiB，前 4 MiB 内 Page 标记数 {prefix.count(b'/Page')}")
+                        except FileNotFoundError:
+                            pass
                 if any(f.stat().st_size > 512 * 1024**2 for f in output.glob("*.pdf")):
                     raise RuntimeError("单个 PDF 超过 512 MiB，停止测试")
                 if time.monotonic() - start > 300 or any("error" in r for r in reports):
