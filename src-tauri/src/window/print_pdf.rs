@@ -6,7 +6,65 @@
 
 /// 把调用方 Webview 的打印版式写成 PDF 文件
 #[tauri::command]
-pub async fn print_window_to_pdf(webview: tauri::Webview, path: String) -> Result<(), String> {
+pub async fn print_window_to_pdf(
+    webview: tauri::Webview,
+    path: String,
+    image_pixels: Option<u64>,
+) -> Result<(), String> {
+    // 各端打印偏好及系统任务存在共享状态，避免多个窗口同时改写。
+    static PRINT_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _guard = PRINT_LOCK
+        .try_lock()
+        .map_err(|_| "已有 PDF 导出任务正在进行")?;
+    let target = validate_output_path(&path)?;
+    let parent = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."));
+    // 使用同卷独立目录：打印机要求目标尚不存在，超时后移除目录也能阻止迟到回调新建文件。
+    let staging = tempfile::Builder::new()
+        .prefix(".noteboard-pdf-")
+        .tempdir_in(parent)
+        .map_err(|e| format!("无法创建 PDF 临时目录：{e}"))?;
+    let output = staging.path().join("print.pdf");
+    let name = output.to_str().ok_or("导出路径无效")?.to_owned();
+    let job = print_native(webview, name);
+    let mut job = std::pin::pin!(job);
+    let started = std::time::Instant::now();
+    // 每次只超时等待同一任务，不重复发起打印。迟到的原生回调无权覆盖目标文件。
+    loop {
+        let result = tokio::time::timeout(std::time::Duration::from_millis(250), &mut job).await;
+        check_budget(
+            output.metadata().map(|m| m.len()).unwrap_or(0),
+            image_pixels.unwrap_or(0),
+            started.elapsed(),
+        )?;
+        if let Ok(done) = result {
+            done?;
+            return finish_pdf(&output, &target);
+        }
+    }
+}
+
+/// 给字体、矢量和正文留 256 MiB，另计打印位图的未压缩 RGBA 体积，避免按 Markdown 大小误杀图片文档。
+fn check_budget(bytes: u64, pixels: u64, elapsed: std::time::Duration) -> Result<(), String> {
+    if bytes > (256_u64 << 20).saturating_add(pixels.saturating_mul(4)) {
+        return Err("PDF 体积异常，已停止保存，请检查图片和图表".into());
+    }
+    if elapsed.as_secs() >= 180 {
+        return Err("PDF 导出超时，未替换原文件".into());
+    }
+    Ok(())
+}
+
+/// 原文件只在生成成功且校验通过后替换。
+fn finish_pdf(output: &std::path::Path, target: &std::path::Path) -> Result<(), String> {
+    verify_written_pdf(output)?;
+    std::fs::rename(output, target)
+        .map_err(|e| format!("无法保存 PDF，请检查文件占用及写入权限：{e}"))
+}
+
+async fn print_native(webview: tauri::Webview, path: String) -> Result<(), String> {
     #[cfg(windows)]
     {
         windows_impl::print_to_pdf(webview, path).await
@@ -27,7 +85,6 @@ pub async fn print_window_to_pdf(webview: tauri::Webview, path: String) -> Resul
 }
 
 /// 校验导出目标路径有效且父目录存在，避免把无效路径直接交给系统打印接口
-#[cfg(any(target_os = "macos", target_os = "linux", test))]
 fn validate_output_path(path: &str) -> Result<std::path::PathBuf, String> {
     let trimmed = path.trim();
     if trimmed.is_empty() {
@@ -43,22 +100,30 @@ fn validate_output_path(path: &str) -> Result<std::path::PathBuf, String> {
 }
 
 /// 校验磁盘上实际生成的 PDF 文件存在、非空且带有合法 PDF 文件头
-#[cfg(any(target_os = "macos", target_os = "linux", test))]
 fn verify_written_pdf(path: &std::path::Path) -> Result<(), String> {
-    use std::io::Read;
+    use std::io::{Read, Seek, SeekFrom};
 
-    let metadata = std::fs::metadata(path)
-        .map_err(|_| "写入 PDF 失败，请确认目标位置可写".to_string())?;
+    let metadata =
+        std::fs::metadata(path).map_err(|_| "写入 PDF 失败，请确认目标位置可写".to_string())?;
     if !metadata.is_file() || metadata.len() < 5 {
         return Err("生成的 PDF 文件为空，请重试".to_string());
     }
     let mut header = [0u8; 5];
-    let mut file = std::fs::File::open(path)
-        .map_err(|e| format!("无法校验生成的 PDF 文件：{e}"))?;
+    let mut file =
+        std::fs::File::open(path).map_err(|e| format!("无法校验生成的 PDF 文件：{e}"))?;
     file.read_exact(&mut header)
         .map_err(|_| "生成的 PDF 文件不完整，请重试".to_string())?;
     if &header != b"%PDF-" {
         return Err("生成的 PDF 文件格式异常，请重试".to_string());
+    }
+    // 原生 API 可能留下截断文件，只读最后 1 KiB，避免把大文件整体载入内存。
+    let mut tail = [0; 1024];
+    let count = metadata.len().min(tail.len() as u64) as usize;
+    file.seek(SeekFrom::End(-(count as i64)))
+        .and_then(|_| file.read_exact(&mut tail[..count]))
+        .map_err(|e| format!("无法读取 PDF 尾部：{e}"))?;
+    if !tail[..count].trim_ascii_end().ends_with(b"%%EOF") {
+        return Err("生成的 PDF 文件不完整，请重试".into());
     }
     Ok(())
 }
@@ -82,13 +147,12 @@ fn path_to_file_uri(path: &std::path::Path) -> Result<(std::path::PathBuf, Strin
 #[cfg(target_os = "linux")]
 mod linux_impl {
     use std::cell::RefCell;
-    use std::path::PathBuf;
     use std::rc::Rc;
 
     use tokio::sync::oneshot;
     use webkit2gtk::{PrintOperation, PrintOperationExt, Settings, SettingsExt, WebViewExt};
 
-    use super::{path_to_file_uri, validate_output_path, verify_written_pdf};
+    use super::{path_to_file_uri, validate_output_path};
 
     /// 页边距（英寸）：上下约 15mm、左右约 14mm，与 Windows / macOS 保持一致
     const MARGIN_VERTICAL_IN: f64 = 0.6;
@@ -96,7 +160,6 @@ mod linux_impl {
 
     struct CompletionState {
         reply: oneshot::Sender<Result<(), String>>,
-        path: PathBuf,
         // 异步打印期间持有 PrintOperation，结束后释放以打破信号闭包的循环引用
         operation: Option<PrintOperation>,
         // 临时开启背景色打印时记录原设置，完成后恢复
@@ -114,7 +177,7 @@ mod linux_impl {
 
     pub async fn print_to_pdf(webview: tauri::Webview, path: String) -> Result<(), String> {
         let path_buf = validate_output_path(&path)?;
-        let (abs_path, output_uri) = path_to_file_uri(&path_buf)?;
+        let (_, output_uri) = path_to_file_uri(&path_buf)?;
         let (tx, rx) = oneshot::channel();
 
         // GTK 与 WebKitGTK 打印接口必须在 GTK 主线程调用
@@ -160,7 +223,6 @@ mod linux_impl {
                 // WebKitGTK 在 failed 之后仍可能再发 finished，通过一次性 take 保证只回报一次结果
                 let state = Rc::new(RefCell::new(Some(CompletionState {
                     reply: tx,
-                    path: abs_path,
                     operation: Some(print_op.clone()),
                     restore_backgrounds,
                 })));
@@ -177,8 +239,7 @@ mod linux_impl {
                 print_op.connect_finished(move |_op| {
                     if let Some(mut completion) = state_finished.borrow_mut().take() {
                         completion.restore_and_release();
-                        let outcome = verify_written_pdf(&completion.path);
-                        let _ = completion.reply.send(outcome);
+                        let _ = completion.reply.send(Ok(()));
                     }
                 });
 
@@ -210,7 +271,7 @@ mod macos_impl {
     use objc2_web_kit::{WKPreferences, WKWebView};
     use tokio::sync::oneshot;
 
-    use super::{validate_output_path, verify_written_pdf};
+    use super::validate_output_path;
 
     /// A4 纸张尺寸（点，72 pt/in），与 Windows 导出尺寸一致
     const PAGE_WIDTH_PT: f64 = 595.28;
@@ -222,7 +283,6 @@ mod macos_impl {
     struct PrintPdfDelegateIvars {
         completed: Cell<bool>,
         reply: RefCell<Option<oneshot::Sender<Result<(), String>>>>,
-        path: PathBuf,
         // 异步执行期间强持有 NSPrintOperation，防止在 didRunSelector 回调前提前释放
         operation: RefCell<Option<Retained<NSPrintOperation>>>,
         // 记录导出前临时开启背景色打印的 WKPreferences，结束后恢复原状
@@ -250,7 +310,8 @@ mod macos_impl {
                 }
                 self.cleanup();
                 let outcome = if success.as_bool() {
-                    verify_written_pdf(&self.ivars().path)
+                    // 交给异步命令统一校验，避免在主线程上读取文件。
+                    Ok(())
                 } else {
                     Err("写入 PDF 失败，请确认目标位置可写".to_string())
                 };
@@ -273,14 +334,12 @@ mod macos_impl {
         fn new(
             mtm: MainThreadMarker,
             reply: oneshot::Sender<Result<(), String>>,
-            path: PathBuf,
             operation: Retained<NSPrintOperation>,
             restore_backgrounds: Option<Retained<WKPreferences>>,
         ) -> Retained<Self> {
             let this = Self::alloc(mtm).set_ivars(PrintPdfDelegateIvars {
                 completed: Cell::new(false),
                 reply: RefCell::new(Some(reply)),
-                path,
                 operation: RefCell::new(Some(operation)),
                 restore_backgrounds: RefCell::new(restore_backgrounds),
             });
@@ -359,6 +418,8 @@ mod macos_impl {
 
         // 拷贝共享打印配置，避免污染应用全局打印状态；设置为 A4 纵向、直接保存为 PDF、无页眉页脚
         let print_info = NSPrintInfo::sharedPrintInfo().copy();
+        // 不继承用户上次打印留下的缩放比例，避免整篇文档异常放大分页。
+        print_info.setScalingFactor(1.0);
         print_info.setPaperSize(NSSize::new(PAGE_WIDTH_PT, PAGE_HEIGHT_PT));
         print_info.setOrientation(NSPaperOrientation::Portrait);
         print_info.setTopMargin(MARGIN_VERTICAL_PT);
@@ -423,7 +484,6 @@ mod macos_impl {
         let delegate = PrintPdfDelegate::new(
             mtm,
             tx,
-            path_buf,
             print_operation.clone(),
             restore_backgrounds,
         );
@@ -551,7 +611,7 @@ mod windows_impl {
 
 #[cfg(test)]
 mod tests {
-    use super::{path_to_file_uri, validate_output_path, verify_written_pdf};
+    use super::{check_budget, finish_pdf, path_to_file_uri, validate_output_path, verify_written_pdf};
 
     #[test]
     fn validate_output_path_rejects_empty_and_missing_parent() {
@@ -582,6 +642,48 @@ mod tests {
         let valid = temp_dir.path().join("valid.pdf");
         std::fs::write(&valid, b"%PDF-1.4\n%%EOF\n").unwrap();
         assert!(verify_written_pdf(&valid).is_ok());
+    }
+
+    #[test]
+    fn failed_print_preserves_target_and_complete_pdf_replaces_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("temp.pdf");
+        let target = dir.path().join("原有.pdf");
+        std::fs::write(&target, b"old").unwrap();
+        std::fs::write(&output, b"%PDF-1.4").unwrap();
+        assert!(finish_pdf(&output, &target).is_err());
+        assert_eq!(std::fs::read(&target).unwrap(), b"old");
+        let valid = b"%PDF-1.4\n%%EOF\n";
+        std::fs::write(&output, valid).unwrap();
+        finish_pdf(&output, &target).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), valid);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn locked_destination_remains_intact() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("locked.pdf");
+        let output = dir.path().join("new.pdf");
+        std::fs::write(&target, b"original").unwrap();
+        std::fs::write(&output, b"%PDF-1.4\n%%EOF\n").unwrap();
+        let lock = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&target)
+            .unwrap();
+        assert!(finish_pdf(&output, &target).is_err());
+        drop(lock);
+        assert_eq!(std::fs::read(target).unwrap(), b"original");
+    }
+
+    #[test]
+    fn pdf_limits_account_for_images_and_timeout() {
+        use std::time::Duration;
+        assert!(check_budget(300 << 20, 0, Duration::ZERO).is_err());
+        assert!(check_budget(300 << 20, 16 << 20, Duration::ZERO).is_ok());
+        assert!(check_budget(0, 0, Duration::from_secs(180)).is_err());
     }
 
     #[test]

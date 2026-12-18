@@ -102,7 +102,7 @@ describe('exportMarkdownPdf 桌面直出与网页端打印容错', () => {
 
     expect(result).toEqual({ path: target, fileName: '文档.pdf' });
     expect(printSpy).not.toHaveBeenCalled();
-    expect(invoke).toHaveBeenCalledWith('print_window_to_pdf', { path: target }, undefined);
+    expect(invoke).toHaveBeenCalledWith('print_window_to_pdf', { path: target, imagePixels: 0 }, undefined);
     // 导出完成后必须卸载打印容器并清理标记类
     expect(document.getElementById('nb-pdf-root')).toBeNull();
     expect(document.documentElement.classList.contains('nb-pdf-exporting')).toBe(false);
@@ -408,5 +408,58 @@ describe('exportMarkdownPdf 桌面直出与网页端打印容错', () => {
     const { exportMarkdownPdf } = await import('../../src/features/export/markdownPdfExport');
     const res = await exportMarkdownPdf(editor, { defaultPath: 'C:\\demo\\blocks.md' });
     expect(res).toEqual({ path: 'C:\\demo\\blocks.pdf', fileName: 'blocks.pdf' });
+  });
+});
+
+describe('PDF 位图与任务边界', () => {
+  test('打印像素同时受宽度和单页高度约束，小图保持原尺寸', async () => {
+    const { bitmapSize } = await import('../../src/features/export/printBitmaps');
+    expect(bitmapSize(8192, 4096, 600, 300)).toEqual({ width: 1125, height: 563 });
+    expect(bitmapSize(100, 50, 600, 300)).toEqual({ width: 100, height: 50 });
+    expect(bitmapSize(1000, 20000, 600, 1000)).toEqual({ width: 94, height: 1875 });
+  });
+
+  test('同一窗口在选择路径时拒绝重复导出，取消后可重新选择', async () => {
+    const invoke = vi.fn(async () => null);
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke });
+    vi.stubGlobal('isTauri', true);
+    try {
+      const { exportMarkdownPdf } = await import('../../src/features/export/markdownPdfExport');
+      const editor = createFakeEditor();
+      const start = () => exportMarkdownPdf(editor, { defaultPath: 'a.pdf' });
+      const first = start();
+      await expect(start()).rejects.toThrow('已有 PDF');
+      await expect(first).resolves.toBeNull();
+      await expect(start()).resolves.toBeNull();
+      expect(invoke).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+      document.body.innerHTML = '';
+    }
+  });
+
+  test('超过队列容量的离屏节点分批激活且一次性回调不重复', async () => {
+    vi.resetModules();
+    vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} });
+    const root = document.createElement('div');
+    document.body.append(root);
+    try {
+      const { observe, activateWithin } = await import('../../src/features/editor-md/viewportActivation');
+      const callback = vi.fn();
+      for (let i = 0; i < 300; i++) {
+        const child = document.createElement('span');
+        root.append(child);
+        observe(child, callback, { once: true });
+      }
+      const result = activateWithin(root);
+      expect(callback).toHaveBeenCalledTimes(32);
+      expect(await result).toBe(300);
+      expect(await activateWithin(root)).toBe(0);
+      expect(callback).toHaveBeenCalledTimes(300);
+    } finally {
+      root.remove();
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
   });
 });

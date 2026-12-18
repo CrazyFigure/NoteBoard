@@ -1,0 +1,54 @@
+name: macOS PDF regression
+
+on:
+  push:
+    branches: [codex/fix-markdown-pdf-export]
+    paths:
+      - '.github/workflows/pdf-export.yml'
+      - 'scripts/pdf-test/**'
+      - 'src-tauri/examples/pdf_export.rs'
+      - 'src-tauri/src/window/print_pdf.rs'
+      - 'src/features/export/**'
+      - 'src/features/editor-md/viewportActivation.ts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pdf:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: [baseline, fixed]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # 仅还原导出链路，保证两次运行的样本与测试宿主一致。
+      - if: matrix.revision == 'baseline'
+        run: git restore --source=17263ceb2464844c313540dba1f5e5598792c194 -- src/core/ipc/commands.ts src/features/export src/features/editor-md/viewportActivation.ts src-tauri/src/window/print_pdf.rs
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 11
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: dtolnay/rust-toolchain@stable
+      - run: pnpm install --frozen-lockfile
+      - run: python -m pip install pypdf==7.4.1 psutil==7.2.2
+      - run: node scripts/pdf-test/build.mjs
+      - run: node scripts/pdf-test/build-host.mjs
+      - run: python scripts/pdf-test/run.py ${{ matrix.revision }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pdf-${{ matrix.revision }}
+          path: test-results/${{ matrix.revision }}/report.json

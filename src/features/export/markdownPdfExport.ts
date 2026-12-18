@@ -9,6 +9,7 @@
 //    否则 PDF 里会残留未渲染的占位。
 // 4. 暗色主题导出时改用亮色主题变量：纸张页边距固定为白色，深色正文铺在白纸上观感很差。
 
+import { PAGE_HEIGHT, pairCanvases, prepareBitmaps } from './printBitmaps';
 import type { Editor } from '@tiptap/core';
 import { isTauri } from '@tauri-apps/api/core';
 import { save } from '@tauri-apps/plugin-dialog';
@@ -31,8 +32,7 @@ const LIGHT_THEME_ID: ThemeId = 'chen-guang';
 /** 等待离屏块渲染的上限与判定静止的时长 */
 const RENDER_SETTLE_TIMEOUT_MS = 8000;
 const RENDER_QUIET_MS = 300;
-/** 单张图片与字体加载等待上限 */
-const IMAGE_LOAD_TIMEOUT_MS = 5000;
+/** 字体加载等待上限 */
 const FONT_READY_TIMEOUT_MS = 3000;
 
 /** 屏幕上隐藏的打印容器宽度：A4 去掉左右页边距后的近似宽度，供图表等按宽度布局 */
@@ -43,7 +43,8 @@ const PRINT_MINDMAP_MAX_HEIGHT = 880;
 const PRINT_STYLE_TEXT = `
 #${PRINT_ROOT_ID} {
   position: fixed;
-  left: -100000px;
+  left: 0;
+  visibility: hidden;
   top: 0;
   width: ${SCREEN_LAYOUT_WIDTH}px;
   pointer-events: none;
@@ -128,12 +129,15 @@ const PRINT_STYLE_TEXT = `
 #${PRINT_ROOT_ID} .katex-display {
   overflow: visible !important;
 }
-#${PRINT_ROOT_ID} img {
+#${PRINT_ROOT_ID} :is(th, td) { overflow-wrap: anywhere; }
+#${PRINT_ROOT_ID} :is(img, canvas) {
+  object-fit: contain;
+  max-height: 267mm !important;
   max-width: 100% !important;
   height: auto !important;
 }
-#${PRINT_ROOT_ID} pre,
-#${PRINT_ROOT_ID} img,
+#${PRINT_ROOT_ID} pre:not(.nb-pdf-long),
+#${PRINT_ROOT_ID} :is(img, canvas),
 #${PRINT_ROOT_ID} tr,
 #${PRINT_ROOT_ID} .nb-diagram-container,
 #${PRINT_ROOT_ID} .nb-infographic-container,
@@ -163,6 +167,7 @@ const PRINT_STYLE_TEXT = `
   html.${EXPORTING_CLASS} body > *:not(#${PRINT_ROOT_ID}) { display: none !important; }
   html.${EXPORTING_CLASS} #${PRINT_ROOT_ID} {
     position: static;
+    visibility: visible;
     left: auto;
     top: auto;
     width: auto;
@@ -181,12 +186,26 @@ export function supportsDirectPdfExport(tauriRuntime = isTauri(), platform = TAR
   return tauriRuntime && (platform === 'windows' || platform === 'macos' || platform === 'linux');
 }
 
+// 多个标签页的工具栏可能同时存在，但整个窗口只能拥有一份打印 DOM。
+let printing = false;
+
 /**
  * 把 Markdown 可视化编辑器的正文导出为 PDF
  * @returns 直出成功时返回导出文件信息；用户取消另存为，或网页端回退到浏览器打印框
  *   （浏览器无法感知用户在打印框内是保存还是取消）时返回 null
  */
 export async function exportMarkdownPdf(editor: Editor, options: MarkdownPdfExportOptions): Promise<ExportedFile | null> {
+  if (printing) throw new Error('已有 PDF 导出任务正在进行');
+  printing = true;
+  try {
+    return await runExport(editor, options);
+  } finally {
+    printing = false;
+  }
+}
+
+/** 选定目标后再准备资源，取消不触发离屏渲染。 */
+async function runExport(editor: Editor, options: MarkdownPdfExportOptions): Promise<ExportedFile | null> {
   const direct = supportsDirectPdfExport();
 
   // 1. 直出模式先选保存路径，用户取消则不做任何渲染准备
@@ -202,17 +221,25 @@ export async function exportMarkdownPdf(editor: Editor, options: MarkdownPdfExpo
 
   // 2. 强制渲染全部离屏公式与图表，等待 DOM 静止后再克隆
   const source = editor.view.dom as HTMLElement;
-  activateWithin(source);
-  await waitForRenderSettled(source);
+  const activated = await activateWithin(source);
+  if (activated || hasPending() || source.querySelector('.nb-diagram-container, .nb-infographic-container, .nb-md-mindmap-container, .katex')) {
+    await waitForRenderSettled(source);
+  }
 
   // 3. 挂载打印容器
-  const root = mountPrintRoot(source);
+  const { root, pairs } = mountPrintRoot(source);
+  const urls = new Set<string>();
   try {
-    await waitForPrintAssets(root);
+    const imagePixels = await prepareBitmaps(root, pairs, urls, SCREEN_LAYOUT_WIDTH);
+    await waitForPrintAssets();
+    // 超过单页的代码块允许自然分页，避免整块反复移到下一页。
+    for (const pre of root.querySelectorAll('pre')) {
+      if (pre.offsetHeight > PAGE_HEIGHT) pre.classList.add('nb-pdf-long');
+    }
 
     // 4. 输出 PDF
     if (direct && targetPath) {
-      await ipc.printWindowToPdf(targetPath);
+      await ipc.printWindowToPdf(targetPath, imagePixels);
       return {
         path: targetPath,
         fileName: targetPath.split(/[\\/]/).pop() || defaultPath,
@@ -226,6 +253,7 @@ export async function exportMarkdownPdf(editor: Editor, options: MarkdownPdfExpo
     return null;
   } finally {
     unmountPrintRoot(root);
+    urls.forEach((url) => URL.revokeObjectURL(url));
   }
 }
 
@@ -242,7 +270,14 @@ function delay(ms: number): Promise<void> {
 }
 
 function nextFrame(): Promise<void> {
-  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+  // 最小化窗口可能暂停动画帧，不能让导出一直等待恢复窗口。
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, 500);
+    requestAnimationFrame(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
 }
 
 /**
@@ -259,28 +294,16 @@ async function waitForRenderSettled(target: HTMLElement): Promise<void> {
   try {
     while (performance.now() - start < RENDER_SETTLE_TIMEOUT_MS) {
       await delay(100);
-      if (!hasPending() && performance.now() - lastMutation >= RENDER_QUIET_MS) break;
+      if (!hasPending() && performance.now() - lastMutation >= RENDER_QUIET_MS) return;
     }
+    if (hasPending()) throw new Error('PDF 图表渲染超时，请稍后重试');
   } finally {
     observer.disconnect();
   }
 }
 
-/** 等待克隆内容中的图片与字体加载完成，避免 PDF 中出现空白图片 */
-async function waitForPrintAssets(root: HTMLElement): Promise<void> {
-  const images = Array.from(root.querySelectorAll('img'));
-  await Promise.all(
-    images.map((img) => {
-      if (img.complete) return Promise.resolve();
-      return Promise.race([
-        new Promise<void>((resolve) => {
-          img.addEventListener('load', () => resolve(), { once: true });
-          img.addEventListener('error', () => resolve(), { once: true });
-        }),
-        delay(IMAGE_LOAD_TIMEOUT_MS),
-      ]);
-    }),
-  );
+/** 图片就绪后等待字体与最终布局。 */
+async function waitForPrintAssets(): Promise<void> {
   try {
     // 字体加载加超时上限，避免损坏或迟滞的字体请求无限卡住导出
     if (document.fonts?.ready) {
@@ -297,7 +320,7 @@ async function waitForPrintAssets(root: HTMLElement): Promise<void> {
 // ── 打印容器 ──
 
 /** 克隆正文并清理编辑态控件，挂载到 body 下 */
-function mountPrintRoot(source: HTMLElement): HTMLElement {
+function mountPrintRoot(source: HTMLElement) {
   ensurePrintStyle();
 
   const root = document.createElement('div');
@@ -306,13 +329,14 @@ function mountPrintRoot(source: HTMLElement): HTMLElement {
   applyPrintPalette(root);
 
   const clone = source.cloneNode(true) as HTMLElement;
+  const pairs = pairCanvases(source, clone);
   syncLiveState(source, clone);
   cleanupClone(clone);
   root.appendChild(clone);
 
   document.body.appendChild(root);
   document.documentElement.classList.add(EXPORTING_CLASS);
-  return root;
+  return { root, pairs };
 }
 
 function unmountPrintRoot(root: HTMLElement): void {
@@ -331,7 +355,7 @@ function ensurePrintStyle(): void {
 /**
  * 同步 cloneNode 带不过去的运行时状态
  * - 复选框：TipTap 任务列表用 checked 属性（property）而非 attribute 记录勾选
- * - canvas：像素内容不随克隆复制，转成图片
+ * - 思维导图：按源视口和当前变换适配纸张
  */
 function syncLiveState(source: HTMLElement, clone: HTMLElement): void {
   const sourceInputs = source.querySelectorAll('input');
@@ -343,23 +367,6 @@ function syncLiveState(source: HTMLElement, clone: HTMLElement): void {
       target.setAttribute('checked', '');
     } else {
       target.removeAttribute('checked');
-    }
-  });
-
-  const sourceCanvases = source.querySelectorAll('canvas');
-  const cloneCanvases = clone.querySelectorAll('canvas');
-  sourceCanvases.forEach((canvas, index) => {
-    const target = cloneCanvases[index];
-    if (!target) return;
-    try {
-      const img = document.createElement('img');
-      img.src = canvas.toDataURL('image/png');
-      img.style.cssText = canvas.style.cssText;
-      img.style.width = `${canvas.clientWidth || canvas.width}px`;
-      img.style.maxWidth = '100%';
-      target.replaceWith(img);
-    } catch {
-      // 跨域污染的 canvas 无法导出像素，保留原节点
     }
   });
 
@@ -511,8 +518,8 @@ function cleanupClone(clone: HTMLElement): void {
   // 清理手动调高与滚动限制，使导出 PDF 时各类块级内容按页面宽度自适应
   adaptResizableBlocksForPrint(clone);
 
-  // 懒加载图片在离屏容器中不会触发加载，改为立即加载
-  clone.querySelectorAll('img').forEach((img) => img.setAttribute('loading', 'eager'));
+  // 避免长文档中的所有图片在挂载时同时解码，后续按批次激活。
+  clone.querySelectorAll('img').forEach((img) => img.setAttribute('loading', 'lazy'));
 }
 
 /**

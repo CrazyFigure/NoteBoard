@@ -320,8 +320,8 @@ export function saveBinaryFile(
 }
 
 // 把当前窗口的打印版式（@media print）直接写成 PDF（Windows / macOS / Linux 桌面端支持）
-export function printWindowToPdf(path: string): Promise<void> {
-  return invoke<void>('print_window_to_pdf', { path });
+export function printWindowToPdf(path: string, imagePixels = 0): Promise<void> {
+  return invoke<void>('print_window_to_pdf', { path, imagePixels });
 }
 
 export function readDir(path: string, showHidden: boolean): Promise<FileTreeNode[]> {

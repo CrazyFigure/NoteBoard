@@ -2,6 +2,8 @@
 // IntersectionObserver 复用池 + 文档级 fallback + rootMargin: 800px + 一次性触发
 // 详见 docs/09-开发路线图.md 8.1
 
+import { hasPending } from './viewportWorkScheduler';
+
 /** 视口激活回调 */
 type ActivationCallback = (entry: IntersectionObserverEntry) => void;
 
@@ -106,10 +108,12 @@ export function unobserve(el: Element): void {
 }
 
 /**
- * 立即激活容器内所有尚未进入视口的元素
+ * 按批次激活离屏内容，避免超过调度器容量导致较早的公式和图表被丢弃。
  * 供导出 PDF 等需要完整渲染结果的场景使用：离屏的公式、图表平时按需渲染，导出前必须全部就绪
  */
-export function activateWithin(container: Element): void {
+export async function activateWithin(container: Element): Promise<number> {
+  let count = 0;
+  const start = performance.now();
   for (const el of [...observed]) {
     // 顺带清理已脱离文档却未取消观察的元素，避免集合长期持有
     if (!el.isConnected) {
@@ -125,10 +129,17 @@ export function activateWithin(container: Element): void {
       intersectionRatio: 1,
     } as IntersectionObserverEntry);
     item.fired = true;
-    if (item.once) {
-      unobserve(el);
+    if (item.once) unobserve(el);
+    count++;
+    if (count % 32 === 0) {
+      // 让 React 提交节点，再等待调度器消化本批任务。
+      do {
+        await new Promise((resolve) => setTimeout(resolve, 16));
+        if (performance.now() - start > 30000) throw new Error('PDF 图表渲染超时');
+      } while (hasPending());
     }
   }
+  return count;
 }
 
 /**
