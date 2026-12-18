@@ -25,20 +25,27 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path != "/":
             return super().do_GET()
+        print("测试页面已打开", flush=True)
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.end_headers()
         self.wfile.write(f"""<!doctype html><meta charset=utf-8><link rel=stylesheet href=/sample.css>
         <script>window.output={json.dumps(output.as_posix())};window.samples={json.dumps(samples)};
-        window.onerror=(msg)=>fetch('/',{{method:'POST',body:JSON.stringify({{error:msg}})}})</script>
-        <body><script type=module src=/sample.js></script>""".encode())
+        window.trace=(data)=>fetch('/',{{method:'POST',body:JSON.stringify(data)}});
+        window.onerror=(msg,url,line)=>window.trace({{error:String(msg),url,line}});
+        window.addEventListener('unhandledrejection',e=>window.trace({{error:String(e.reason)}}));</script>
+        <body><script type=module>import('/sample.js').catch(e=>window.trace({{error:String(e)}}));</script>""".encode())
 
     def do_POST(self):
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         print(data, flush=True)
-        reports.append(dict(data, rss=memory, peakSoFar=peak))
+        if "phase" not in data:
+            reports.append(dict(data, rss=memory, peakSoFar=peak))
         self.send_response(200)
         self.end_headers()
+
+    def log_error(self, fmt, *args):
+        print(self.path, fmt % args, flush=True)
 
     def log_message(self, *_):
         pass
@@ -56,6 +63,11 @@ with ThreadingHTTPServer(("127.0.0.1", 1421), Handler) as server:
         try:
             start = time.monotonic()
             process = psutil.Process(app.pid)
+            last_report = start
+            # 仅在 CI 长时间没有结果时采集测试宿主的主线程调用栈。
+            sampled = False
+            progress = start
+            count = 0
             while app.poll() is None:
                 # 基线同样限制磁盘占用，避免有缺陷的原生打印填满 CI 运行器。
                 if any(f.stat().st_size > 512 * 1024**2 for f in output.glob("*.pdf")):
@@ -67,6 +79,21 @@ with ThreadingHTTPServer(("127.0.0.1", 1421), Handler) as server:
                     peak = max(memory, peak)
                 except psutil.NoSuchProcess:
                     pass
+                if count != len(reports):
+                    count, progress = len(reports), time.monotonic()
+                if sys.platform == "darwin" and os.environ.get("CI") and not sampled and time.monotonic() - progress > 30:
+                    sampled = True
+                    subprocess.run(["sample", str(app.pid), "1", "10", "-file", str(output / "stacks.txt")],
+                                   timeout=20, check=False)
+                if time.monotonic() - last_report > 15:
+                    last_report = time.monotonic()
+                    sizes = {}
+                    for f in output.rglob("*.pdf"):
+                        try:
+                            sizes[str(f.relative_to(output))] = f.stat().st_size
+                        except FileNotFoundError:
+                            pass  # 校验结束后临时文件会被原子替换。
+                    print("已完成", len(reports), "RSS", memory, "文件大小", sizes, flush=True)
                 time.sleep(0.1)
             assert app.returncode == 0 and len(reports) == len(samples), (app.returncode, reports)
         finally:

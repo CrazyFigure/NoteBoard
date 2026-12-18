@@ -33,6 +33,8 @@ const LIGHT_THEME_ID: ThemeId = 'chen-guang';
 /** 等待离屏块渲染的上限与判定静止的时长 */
 const RENDER_SETTLE_TIMEOUT_MS = 8000;
 const RENDER_QUIET_MS = 300;
+/** 调度队列只负责发起任务，懒加载模块和异步绘图要等实际节点替换占位。 */
+const PENDING_BLOCKS = '[data-nb-render-pending], .nb-md-mindmap-placeholder';
 /** 字体加载等待上限 */
 const FONT_READY_TIMEOUT_MS = 3000;
 
@@ -223,7 +225,7 @@ async function runExport(editor: Editor, options: MarkdownPdfExportOptions): Pro
   // 2. 强制渲染全部离屏公式与图表，等待 DOM 静止后再克隆
   const source = editor.view.dom as HTMLElement;
   const activated = await activateWithin(source);
-  if (activated || hasPending() || source.querySelector('.nb-diagram-container, .nb-infographic-container, .nb-md-mindmap-container, .katex')) {
+  if (activated || hasPending() || source.querySelector(PENDING_BLOCKS) || source.querySelector('.nb-diagram-container, .nb-infographic-container, .nb-md-mindmap-container, .katex')) {
     await waitForRenderSettled(source);
   }
 
@@ -295,9 +297,12 @@ async function waitForRenderSettled(target: HTMLElement): Promise<void> {
   try {
     while (performance.now() - start < RENDER_SETTLE_TIMEOUT_MS) {
       await delay(100);
-      if (!hasPending() && performance.now() - lastMutation >= RENDER_QUIET_MS) return;
+      if (hasPending() || performance.now() - lastMutation < RENDER_QUIET_MS) continue;
+      if (!target.querySelector(PENDING_BLOCKS)) return;
+      // 首帧复制时 React 的观察器可能刚刚注册，补激活新挂载的离屏节点。
+      await activateWithin(target);
     }
-    if (hasPending()) throw new Error('PDF 图表渲染超时，请稍后重试');
+    if (hasPending() || target.querySelector(PENDING_BLOCKS)) throw new Error('PDF 图表渲染超时，请稍后重试');
   } finally {
     observer.disconnect();
   }

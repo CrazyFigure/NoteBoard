@@ -9,11 +9,13 @@ fn finish(app: tauri::AppHandle, error: String) {
 }
 
 fn main() {
+    eprintln!("启动 PDF 测试宿主");
     let mut context = tauri::generate_context!();
     let window = &mut context.config_mut().app.windows[0];
     window.visible = true;
     window.title = "NoteBoard PDF test".into();
     tauri::Builder::default()
+        .on_page_load(|_, payload| eprintln!("测试页面事件：{:?}", payload.event()))
         .invoke_handler(tauri::generate_handler![print_pdf::print_window_to_pdf, finish])
         .run(context)
         .expect("启动 PDF 测试窗口失败");

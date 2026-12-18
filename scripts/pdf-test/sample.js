@@ -63,11 +63,13 @@ async function sample(name) {
   }
   let blocks;
   window.reportPrint = () => {
+    void window.trace({ name, phase: '调用系统打印' });
     const printed = document.getElementById('nb-pdf-root');
     const count = (selector) => printed.querySelectorAll(selector).length;
     blocks = { flows: count('.nb-diagram-inline-svg svg'), maps: count('.nb-mindmap-transform'),
       info: count('.nb-infographic-root'), math: count('.katex'), placeholders: count('.nb-md-mindmap-placeholder') };
   };
+  await window.trace({ name, phase: "准备打印" });
   const start = performance.now();
   const defaultPath = window.output + '/' + name + '.pdf';
   await exportMarkdownPdf(charts?.editor ?? editor, { defaultPath });

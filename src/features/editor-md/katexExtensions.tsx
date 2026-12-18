@@ -268,7 +268,8 @@ function MathComponent({ node, editor, updateAttributes, selected }: NodeViewPro
           <span dangerouslySetInnerHTML={{ __html: rendered.html }} />
         </>
       ) : (
-        <span ref={viewportRef} style={{ color: 'var(--editor-text-muted)', fontStyle: 'italic' }}>
+        // 非空公式首次加载 KaTeX 时不能把临时源码当作最终打印内容。
+        <span ref={viewportRef} data-nb-render-pending={latex ? '' : undefined} style={{ color: 'var(--editor-text-muted)', fontStyle: 'italic' }}>
           {latex || '空公式（双击编辑）'}
         </span>
       )}

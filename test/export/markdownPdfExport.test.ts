@@ -266,6 +266,44 @@ describe('exportMarkdownPdf 桌面直出与网页端打印容错', () => {
     expect(document.getElementById('nb-pdf-root')).toBeNull();
   });
 
+  test('懒加载超过静止窗口时等到流程图和导图挂载再克隆', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke });
+    vi.stubGlobal('isTauri', true);
+    const editor = createFakeEditor('<div data-nb-render-pending></div><div class="nb-md-mindmap-placeholder"></div>');
+    invoke.mockImplementation(async (command: string) => {
+      if (command === 'plugin:dialog|save') return 'charts.pdf';
+      expect(document.querySelector('#nb-pdf-root')?.textContent).toBe('完整图形');
+    });
+    const { exportMarkdownPdf } = await import('../../src/features/export/markdownPdfExport');
+    const job = exportMarkdownPdf(editor, { defaultPath: 'charts.pdf' });
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    editor.view.dom.firstElementChild!.remove();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    editor.view.dom.textContent = '完整图形';
+    await vi.advanceTimersByTimeAsync(600);
+    await expect(job).resolves.toMatchObject({ path: 'charts.pdf' });
+    expect(invoke).toHaveBeenCalledTimes(2);
+  });
+
+  test('图表始终未完成时不写入占位内容，释放导出锁', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke });
+    vi.stubGlobal('isTauri', true);
+    invoke.mockResolvedValueOnce('timeout.pdf').mockResolvedValueOnce(null);
+    const editor = createFakeEditor('<span data-nb-render-pending>尚未渲染</span>');
+    const { exportMarkdownPdf } = await import('../../src/features/export/markdownPdfExport');
+    const start = () => exportMarkdownPdf(editor, { defaultPath: 'timeout.pdf' });
+    const failed = expect(start()).rejects.toThrow('图表渲染超时');
+    await vi.advanceTimersByTimeAsync(9000);
+    await failed;
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('#nb-pdf-root')).toBeNull();
+    await expect(start()).resolves.toBeNull();
+  });
+
   test('手动拉高的 Mermaid / PlantUML 图表导出 PDF 时清除固定高度与滚动条、恢复按页宽自适应', async () => {
     vi.stubGlobal('__NB_TARGET_PLATFORM__', 'windows');
     vi.stubGlobal('__TAURI_INTERNALS__', { invoke });

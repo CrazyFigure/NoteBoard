@@ -379,6 +379,8 @@ function MermaidComponent({ node, updateAttributes, selected, editor, getPos }: 
       <div
         ref={containerRef}
         className="nb-diagram-container"
+        // 异步绘图离开调度队列后仍未生成 SVG，导出需等待真实结果。
+        data-nb-render-pending={loading || (code.trim() && !svg && !error) ? '' : undefined}
         style={{
           position: 'relative',
           minHeight: 60,

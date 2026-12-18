@@ -9,7 +9,11 @@ on:
       - 'src-tauri/examples/pdf_export.rs'
       - 'src-tauri/src/window/print_pdf.rs'
       - 'src/features/export/**'
+      - 'src/features/infographic/infographicParser.ts'
       - 'src/features/editor-md/viewportActivation.ts'
+      - 'src/features/editor-md/mermaidExtension.tsx'
+      - 'src/features/editor-md/katexExtensions.tsx'
+      - 'src/features/plantuml/plantumlExtension.tsx'
   workflow_dispatch:
 
 permissions:
@@ -17,7 +21,10 @@ permissions:
 
 jobs:
   pdf:
-    runs-on: macos-latest
+    # 使用 Intel 运行器，避免 arm64 容量不足导致基线排队后被取消。
+    runs-on: macos-15-intel
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -30,7 +37,11 @@ jobs:
           persist-credentials: false
       # 仅还原导出链路，保证两次运行的样本与测试宿主一致。
       - if: matrix.revision == 'baseline'
-        run: git restore --source=17263ceb2464844c313540dba1f5e5598792c194 -- src/core/ipc/commands.ts src/features/export src/features/editor-md/viewportActivation.ts src-tauri/src/window/print_pdf.rs
+        run: >-
+          git restore --source=17263ceb2464844c313540dba1f5e5598792c194 --
+          src/core/ipc/commands.ts src/features/export src/features/infographic/infographicParser.ts
+          src/features/editor-md/{viewportActivation.ts,mermaidExtension.tsx,katexExtensions.tsx}
+          src/features/plantuml/plantumlExtension.tsx src-tauri/src/window/print_pdf.rs
       - uses: pnpm/action-setup@v5
         with:
           version: 11
@@ -54,5 +65,6 @@ jobs:
           retention-days: 7
           path: |
             test-results/${{ matrix.revision }}/report.json
+            test-results/${{ matrix.revision }}/stacks.txt
             test-results/${{ matrix.revision }}/charts*.pdf
             test-results/${{ matrix.revision }}/50.pdf
