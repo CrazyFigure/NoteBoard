@@ -80,3 +80,14 @@ describe('Bitable 多维表格转换与序列化测试', () => {
     expect(csv).toContain('"编写测试用例","进行中"');
   });
 });
+
+test('重复多选标签在拼接出超大 CSV 前中止，正常标签保留引号和次序', () => {
+  const doc = createDefaultBitableDocument('导出');
+  const option = { id: 'a', label: '含"引号', color: 'blue' as const };
+  doc.columns = [{ id: 'c', key: 'status', name: '状态', type: 'multiSelect', options: [option] }];
+  doc.rows = [{ id: 'row', c: ['a', 'b'] }];
+  expect(exportBitableToCsv(doc)).toContain('"含""引号; b"');
+  option.label = 'X'.repeat(16_384);
+  doc.rows[0].c = Array(5000).fill('a');
+  expect(() => exportBitableToCsv(doc)).toThrow('CSV 展开后内容过大');
+});

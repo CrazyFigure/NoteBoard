@@ -1,6 +1,7 @@
 // NoteBoard 图表导出工具的单元测试
 // 覆盖 SVG 解析、导出命名，以及浏览器下载、桌面路径和安卓 content URI 保存链路
 
+import { rasterSize } from '../../src/features/export/rasterSize';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   buildExportFileName,
@@ -279,5 +280,27 @@ describe('exportBlobWithDialog 与 saveBlobToFile 导出保存', () => {
     });
 
     await expect(exportBlobWithDialog(imageBlob(), '导图.png', filters)).rejects.toThrow('磁盘空间不足');
+  });
+});
+
+describe('导出图片画布预算', () => {
+  test('常规图保留用户选择的倍率', () => {
+    expect(rasterSize(480, 240, 4)).toEqual({ width: 1920, height: 960, scale: 4 });
+  });
+
+  test.each([[120000, 1200], [900, 900000], [16000, 16000], [100000, 1]])(
+    '超大图 %d × %d 同时满足单边与总像素上限', (w, h) => {
+      const { width, height, scale } = rasterSize(w, h, 3);
+      expect(Math.max(width, height)).toBeLessThanOrEqual(16000);
+      expect(Math.min(width, height)).toBeGreaterThanOrEqual(1);
+      expect(width * height).toBeLessThanOrEqual(60_000_000);
+      expect(Math.abs(width - w * scale)).toBeLessThan(1);
+      expect(Math.abs(height - h * scale)).toBeLessThan(1);
+    },
+  );
+
+  test('异常输入在分配画布前拒绝', () => {
+    expect(() => rasterSize(Infinity, 1, 2)).toThrow();
+    expect(() => rasterSize(100, 0, 2)).toThrow();
   });
 });

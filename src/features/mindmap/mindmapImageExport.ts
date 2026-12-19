@@ -4,6 +4,7 @@
 // 画布尺寸取排版包围盒加四周留白，因此导出内容始终位于图片正中，与当前视口位置无关。
 // 详见 docs/09-开发路线图.md
 
+import { rasterSize } from '../export/rasterSize';
 import type {
   MindNode,
   MindmapEdgeStyle,
@@ -66,9 +67,6 @@ export interface MindmapImageExportOptions {
 
 /** 图片四周留白 */
 export const EXPORT_PADDING = 48;
-/** 单边像素上限与总像素上限（超出后自动降低倍率，避免浏览器画布创建失败） */
-const MAX_CANVAS_SIDE = 16000;
-const MAX_CANVAS_AREA = 60_000_000;
 /** 图片框上边距 */
 const IMAGE_THUMB_MARGIN = 4;
 
@@ -690,7 +688,11 @@ export async function exportMindmapImageBlob(options: MindmapImageExportOptions)
     for (const summary of node.summaries ?? []) collect(summary.topic);
   };
   collect(root);
-  await Promise.all([...sources].map(async (src) => images.set(src, await loadImage(src))));
+  // 共享迭代器，限制多图片导图同时启动的加载任务。
+  const pending = sources.values();
+  await Promise.all(Array.from({ length: Math.min(4, sources.size) }, async () => {
+    for (const src of pending) images.set(src, await loadImage(src));
+  }));
 
   const base = computeMindmapLayout(root, layout, theme.branchColors.length, {
     maxNodeWidth,
@@ -714,19 +716,10 @@ export async function exportMindmapImageBlob(options: MindmapImageExportOptions)
 
   // 倍率：默认 3 倍（高分屏与放大查看都清晰），超出浏览器画布上限时自动降低
   const requested = options.scale && options.scale > 0 ? options.scale : 3;
-  const scale = Math.max(
-    0.25,
-    Math.min(
-      requested,
-      MAX_CANVAS_SIDE / frame.width,
-      MAX_CANVAS_SIDE / frame.height,
-      Math.sqrt(MAX_CANVAS_AREA / (frame.width * frame.height)),
-    ),
-  );
-
+  const { width, height, scale } = rasterSize(frame.width, frame.height, requested);
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(frame.width * scale));
-  canvas.height = Math.max(1, Math.round(frame.height * scale));
+  canvas.width = width;
+  canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('无法创建 2D 绘图上下文');
 
@@ -782,11 +775,17 @@ export async function exportMindmapImageBlob(options: MindmapImageExportOptions)
   drawStructures(ctx, structures, theme, fontFamily, 'above');
 
   const mime = format === 'jpeg' ? 'image/jpeg' : 'image/png';
-  return await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error('图片编码失败'))),
-      mime,
-      format === 'jpeg' ? 0.92 : undefined,
-    );
-  });
+  // 图像已绘制到画布，编码时无需继续持有全部原图。
+  images.clear();
+  try {
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (blob) => (blob ? resolve(blob) : reject(new Error('图片编码失败'))),
+        mime,
+        format === 'jpeg' ? 0.92 : undefined,
+      );
+    });
+  } finally {
+    canvas.width = canvas.height = 0;
+  }
 }

@@ -3,6 +3,7 @@
 // 支持动态 import('jszip') 导入/导出 .xmind 压缩包
 // 详见 docs/09-开发路线图.md
 
+import { createExpansionGuard } from '../export/textExpansion';
 import type {
   MindNode,
   MindmapDocumentData,
@@ -492,39 +493,29 @@ function markdownAttachmentLines(node: MindNode): string[] {
  * MindNode 树转换为 Markdown 大纲
  */
 export function mindNodeToMarkdown(root: MindNode, depth = 0): string {
-  let res = '';
-  const iconPrefix = root.icon ? `${root.icon} ` : '';
-
-  if (depth === 0) {
-    res += `# ${iconPrefix}${toMarkdownTitle(root.text)}\n\n`;
-    if (root.note) {
-      const noteLines = root.note.split('\n');
-      for (const nl of noteLines) {
-        res += `> ${nl}\n`;
-      }
-      res += '\n';
+  // 显式栈保留原先序顺序。深链的缩进总量按深度平方增长，生成字符串前先计算开销。
+  const check = createExpansionGuard('Markdown 大纲');
+  const stack = [{ node: root, level: depth }];
+  const lines: string[] = [];
+  while (stack.length) {
+    const { node, level } = stack.pop()!;
+    const note = node.note ? node.note.split('\n') : [];
+    const attachments = markdownAttachmentLines(node);
+    const spaces = Math.max(0, level - 1) * 2;
+    check(spaces + level * 2 * (note.length + attachments.length));
+    const indent = ' '.repeat(spaces);
+    const prefix = node.icon ? `${node.icon} ` : '';
+    const title = prefix + toMarkdownTitle(node.text);
+    lines.push(level ? `${indent}- ${title}\n` : `# ${title}\n\n`);
+    for (const group of [note, attachments]) {
+      for (const line of group) lines.push(`${level ? indent + '  ' : ''}> ${line}\n`);
+      if (!level && group.length) lines.push('\n');
     }
-    const attachments = markdownAttachmentLines(root);
-    for (const line of attachments) res += `> ${line}\n`;
-    if (attachments.length > 0) res += '\n';
-    for (const child of root.children) {
-      res += mindNodeToMarkdown(child, depth + 1);
-    }
-  } else {
-    const indent = '  '.repeat(depth - 1);
-    res += `${indent}- ${iconPrefix}${toMarkdownTitle(root.text)}\n`;
-    if (root.note) {
-      const noteLines = root.note.split('\n');
-      for (const nl of noteLines) {
-        res += `${indent}  > ${nl}\n`;
-      }
-    }
-    for (const line of markdownAttachmentLines(root)) res += `${indent}  > ${line}\n`;
-    for (const child of root.children) {
-      res += mindNodeToMarkdown(child, depth + 1);
+    for (let i = node.children.length - 1; i >= 0; i--) {
+      stack.push({ node: node.children[i], level: level + 1 });
     }
   }
-  return res;
+  return lines.join('');
 }
 
 /**

@@ -1,6 +1,7 @@
 // NoteBoard 多维表格序列化、解析与数据转换器
 // 支持 JSON 双向解析、CSV 导出与默认精选项目管理模板构建
 
+import { createExpansionGuard } from '../export/textExpansion';
 import {
   DEFAULT_DATE_TIME_CONFIG,
   DEFAULT_LONG_TEXT_CONFIG,
@@ -336,19 +337,35 @@ export function serializeBitableDocument(doc: BitableDocument): string {
 
 /** 导出多维表格为 CSV 文本格式 */
 export function exportBitableToCsv(doc: BitableDocument): string {
+  // 稀疏表补齐空列、短 ID 展开为长标签，都可能把小文件放大数千倍。
+  const check = createExpansionGuard('CSV');
+  check(doc.rows.length * doc.columns.length * 3);
+  const columns = doc.columns.map((col) => {
+    const labels = new Map<unknown, string>();
+    // 保持原先 find 取首个匹配项的行为，避免逐单元格扫描整个选项表。
+    for (const option of col.options ?? []) {
+      if (!labels.has(option.id)) labels.set(option.id, option.label);
+    }
+    const label = (id: unknown) => {
+      const text = labels.get(id);
+      if (text == null) return id;
+      check(text.length - String(id).length);
+      return text;
+    };
+    return { col, label };
+  });
   const headers = doc.columns.map((col) => `"${col.name.replace(/"/g, '""')}"`).join(',');
   const rowLines = doc.rows.map((row) => {
-    return doc.columns
-      .map((col) => {
+    return columns
+      .map(({ col, label }) => {
         let val = row[col.id];
         if (val === undefined || val === null) val = '';
 
         if (col.type === 'select') {
-          const opt = col.options?.find((o) => o.id === val);
-          val = opt ? opt.label : String(val);
+          val = label(val);
         } else if (col.type === 'multiSelect' && Array.isArray(val)) {
           val = val
-            .map((id) => col.options?.find((o) => o.id === id)?.label || id)
+            .map((id) => label(id) || id)
             .join('; ');
         }
 

@@ -152,3 +152,22 @@ it('跨盘打包统一图片目录与其他本地文件，链接循环只收录�
   expect(await archive.file('首页.md')!.async('string')).toContain('![统一](_attachments/a.png)');
   expect(vi.mocked(ipc.readNoteArchiveFile).mock.calls.filter(([path]) => path === root + '\\首页.md')).toHaveLength(1);
 });
+
+it('数千次重复引用同一附件只读取并压缩一次', async () => {
+  const root = 'C:/笔记';
+  const path = root + '/首页.md';
+  const source = '![重复](photo.png)\n'.repeat(3000);
+  const photo = new Uint8Array(1024 * 1024);
+  // 使用不可高度压缩的图片替身，检查实际 ZIP 字节数。
+  for (let i = 0; i < photo.length; i += 65536) crypto.getRandomValues(photo.subarray(i, i + 65536));
+  vi.mocked(ipc.pathExists).mockResolvedValue({ exists: true, isDir: false });
+  vi.mocked(ipc.readNoteArchiveFile).mockClear().mockImplementation(async (file) =>
+    file === path ? encoder.encode(source) : photo);
+  const { archive } = await buildNoteArchive({ kind: 'note', key: path, path, displayName: '首页.md', workspace: root });
+  expect(ipc.readNoteArchiveFile).toHaveBeenCalledTimes(2);
+  const bytes = await archive.generateAsync({ type: 'uint8array', streamFiles: true, compression: 'DEFLATE', compressionOptions: { level: 3 } });
+  expect(bytes.length).toBeLessThan(photo.length + 4096);
+  const restored = await JSZip.loadAsync(bytes);
+  expect(await restored.file('首页.md')!.async('string')).toBe(source);
+  expect(Buffer.from(await restored.file('photo.png')!.async('uint8array')).equals(photo)).toBe(true);
+});

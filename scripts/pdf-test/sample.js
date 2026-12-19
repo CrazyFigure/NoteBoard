@@ -86,6 +86,8 @@ async function sample(name) {
 // 让入口模块先完成求值。编辑器会动态导入与入口共享的 KaTeX 模块，顶层 await 会造成循环等待。
 async function run() {
   for (const name of window.samples) await sample(name);
+  const { checkRasterExports } = await import('./raster.js');
+  await checkRasterExports();
   await invoke('finish', { error: '' });
 }
 run().catch((error) => invoke('finish', { error: String(error) }));

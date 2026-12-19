@@ -454,3 +454,22 @@ describe('双向导图节点移动与平衡开关', () => {
     expect(unstamped.children.slice(5).every((n) => n.side === 'left')).toBe(true);
   });
 });
+
+test('XMind 中重复图片只写入一份资源，保留全部节点引用', async () => {
+  const src = 'data:image/png;base64,' + 'AAAA'.repeat(16384);
+  const children = Array.from({ length: 500 }, (_, i) => ({
+    id: String(i), text: '节点', isExpanded: true, children: [], images: [src],
+  }));
+  const blob = await exportToXmindZip({ id: 'root', text: '导图', isExpanded: true, children });
+  const zip = await (await import('jszip')).default.loadAsync(await blob.arrayBuffer());
+  expect(zip.file(/^resources\/.+png$/)).toHaveLength(1);
+  const content = await zip.file('content.json')!.async('string');
+  expect(content.match(/xap:resources\/image-1.png/g)).toHaveLength(500);
+  expect(content).not.toContain('base64');
+});
+
+test('万层导图在生成巨量缩进前提示拆分，避免调用栈溢出', () => {
+  let node: MindNode = { id: 'leaf', text: '末尾', isExpanded: true, children: [] };
+  for (let i = 0; i < 10000; i++) node = { id: String(i), text: '主题', isExpanded: true, children: [node] };
+  expect(() => mindNodeToMarkdown(node)).toThrow('展开后内容过大');
+});

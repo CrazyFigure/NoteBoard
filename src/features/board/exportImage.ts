@@ -2,6 +2,8 @@
 // PNG（1x/2x/4x）/ SVG，含「仅选中」「透明背景」
 // 详见 docs/09-开发路线图.md 10.8
 
+import { rasterSize } from '../export/rasterSize';
+
 export interface ExportOptions {
   format: 'png' | 'svg';
   scale: 1 | 2 | 4;
@@ -38,11 +40,8 @@ export async function exportBoardImage(
       exportBackground: !options.transparentBackground,
     },
     files,
-    getDimensions: () => ({
-      width: undefined,
-      height: undefined,
-      scale: options.scale,
-    }),
+    // Excalidraw 按返回的像素宽高创建画布，必须与绘制倍率一致。
+    getDimensions: (width: number, height: number) => rasterSize(width, height, options.scale),
   };
 
   if (options.format === 'svg') {

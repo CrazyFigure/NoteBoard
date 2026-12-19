@@ -12,6 +12,7 @@
 // 3. SVG → PNG 走「data URL 载入 <img> → 绘制到 canvas」，data URL 用 encodeURIComponent
 //    而非 btoa，避免中文标签触发 InvalidCharacterError。
 
+import { rasterSize } from './rasterSize';
 import { isTauri } from '@tauri-apps/api/core';
 import { save } from '@tauri-apps/plugin-dialog';
 import * as ipc from '../../core/ipc/commands';
@@ -268,8 +269,18 @@ export async function svgToPngBlob(
 ): Promise<Blob> {
   const scale = options.scale && options.scale > 0 ? options.scale : DEFAULT_PNG_SCALE;
   const size = parseSvgSize(svgText);
-  const width = Math.max(1, Math.round(size.width * scale));
-  const height = Math.max(1, Math.round(size.height * scale));
+  const { width, height } = rasterSize(size.width, size.height, scale);
+  // 超大 SVG 在解码前也缩小固有尺寸，保留原坐标系和直接导出的矢量文件。
+  if (width < size.width || height < size.height) {
+    const root = new DOMParser().parseFromString(svgText, 'image/svg+xml').documentElement;
+    if (!(root instanceof SVGSVGElement)) throw new Error('无法解析 SVG 图片');
+    if (!root.hasAttribute('viewBox')) root.setAttribute('viewBox', `0 0 ${size.width} ${size.height}`);
+    root.setAttribute('width', String(width));
+    root.setAttribute('height', String(height));
+    root.style.width = `${width}px`;
+    root.style.height = `${height}px`;
+    svgText = new XMLSerializer().serializeToString(root);
+  }
 
   // data URL 不能用 btoa：中文标签会抛 InvalidCharacterError，改用百分号编码
   const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgText)}`;
@@ -285,21 +296,27 @@ export async function svgToPngBlob(
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('无法创建 2D 绘图上下文');
+  try {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('无法创建 2D 绘图上下文');
 
-  if (options.background) {
-    ctx.fillStyle = options.background;
-    ctx.fillRect(0, 0, width, height);
+    if (options.background) {
+      ctx.fillStyle = options.background;
+      ctx.fillRect(0, 0, width, height);
+    }
+    ctx.drawImage(image, 0, 0, width, height);
+
+    return await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (blob) => (blob ? resolve(blob) : reject(new Error('PNG 编码失败'))),
+        'image/png',
+      );
+    });
+  } finally {
+    // 连续导出或编码失败时立即归还画布。
+    canvas.width = canvas.height = 0;
+    image.removeAttribute('src');
   }
-  ctx.drawImage(image, 0, 0, width, height);
-
-  return await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error('PNG 编码失败'))),
-      'image/png',
-    );
-  });
 }
 
 // ── 剪贴板与文件落盘 ──
