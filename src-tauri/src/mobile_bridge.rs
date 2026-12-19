@@ -123,6 +123,25 @@ pub mod commands {
         Ok(workspace.to_string_lossy().to_string())
     }
 
+    /// 确认移动端手输或选中的真实目录可用后才允许替换配置。仅本地备份传入同步根。
+    #[tauri::command]
+    pub fn prepare_mobile_directory(path: String, backup_source: Option<String>) -> Result<(), String> {
+        let dir = Path::new(path.trim());
+        if !dir.is_absolute() || dir.parent().is_none() || dir.components().any(|c| c == std::path::Component::ParentDir) {
+            return Err("请填写完整的本地文件夹路径，不支持相对路径或 content:// 地址".into());
+        }
+        if let Some(source) = backup_source {
+            crate::sync::backup::ensure_backup_dir(dir, Path::new(source.trim())).map_err(|e| e.to_string())?;
+        } else {
+            std::fs::create_dir_all(dir).map_err(|e| format!("无法创建文件夹：{e}"))?;
+        }
+        // Android 分区存储下能列出目录不代表可以写入，用独占临时文件验证并立即清理。
+        std::fs::read_dir(dir).map_err(|e| format!("无法读取文件夹：{e}"))?;
+        tempfile::NamedTempFile::new_in(dir)
+            .and_then(|file| file.close())
+            .map_err(|e| format!("文件夹不可写，请检查存储权限：{e}"))
+    }
+
     /// 申请外部存储完整访问权限（Android 跳转系统设置页；其它平台无需申请）
     #[tauri::command]
     pub fn request_all_files_access(app: tauri::AppHandle) -> Result<(), String> {
@@ -218,6 +237,68 @@ pub mod commands {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 路径验证不能留下探测文件，也不能把 URI 当作普通文件夹。
+    #[test]
+    fn mobile_directory_checks_real_paths() {
+        use commands::prepare_mobile_directory as prepare;
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("暂存/中文 目录");
+        let name = path.to_string_lossy().into_owned();
+        assert!(prepare("content://tree/primary".into(), None).is_err());
+        assert!(prepare("relative".into(), None).is_err());
+        assert!(prepare(name.clone(), Some(root.path().to_string_lossy().into_owned())).is_err());
+        prepare(name, None).unwrap();
+        assert_eq!(std::fs::read_dir(&path).unwrap().count(), 0);
+        let file = path.join("文档.md");
+        std::fs::write(&file, "内容").unwrap();
+        assert!(prepare(file.to_string_lossy().into_owned(), None).is_err());
+    }
+
+    /// 数据根目录是进程级单例，独立进程验证修改设置、重新读盘和暂存覆盖，不接触用户配置。
+    #[test]
+    fn mobile_staging_follows_saved_directory() {
+        use crate::settings::model;
+        use crate::staging::commands::{delete_staged_file, stash_documents, StagingDocument};
+        const CHILD: &str = "NOTEBOARD_STAGING_TEST_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "mobile_bridge::tests::mobile_staging_follows_saved_directory"])
+                .env(CHILD, "1")
+                .status().unwrap();
+            assert!(status.success());
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        crate::app_dirs::set_data_root(root.path().to_owned());
+        assert_eq!(crate::app_dirs::app_data_dir(), root.path());
+        let mut settings = model::load();
+        let custom = root.path().join("自定义 暂存");
+        settings.file.staging_directory = custom.to_string_lossy().into_owned();
+        commands::prepare_mobile_directory(settings.file.staging_directory.clone(), None).unwrap();
+        model::save(&mut settings).unwrap();
+        let stash = |target_path, content: &str| {
+            stash_documents(vec![StagingDocument {
+                key: "test".into(),
+                display_name: "测试.md".into(),
+                content: content.into(),
+                encoding: crate::dto::Encoding::Utf8,
+                eol: crate::dto::Eol::Lf,
+                target_path,
+            }]).unwrap().remove(0).target_path
+        };
+        let first = stash(None, "草稿");
+        assert_eq!(Path::new(&first).parent(), Some(custom.as_path()));
+        assert_eq!(stash(Some(first.clone()), "续写"), first);
+        assert_eq!(std::fs::read_to_string(&first).unwrap(), "续写");
+        settings.file.staging_directory = model::default_staging_directory();
+        model::save(&mut settings).unwrap();
+        let next = stash(Some(first.clone()), "恢复默认");
+        assert!(Path::new(&next).starts_with(root.path().join("staging")));
+        assert_eq!(std::fs::read_to_string(&next).unwrap(), "恢复默认");
+        delete_staged_file(first).unwrap();
+        assert_eq!(std::fs::read_dir(custom).unwrap().count(), 0);
+    }
 
     #[test]
     fn ensure_workspace_writes_welcome_once() {

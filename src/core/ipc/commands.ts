@@ -570,6 +570,11 @@ export function ensureDefaultWorkspace(): Promise<string> {
   return invoke<string>('ensure_default_workspace');
 }
 
+/** 移动端创建目录并验证读写，本地备份还需排除同步目录。 */
+export function prepareMobileDirectory(path: string, backupSource?: string): Promise<void> {
+  return invoke<void>('prepare_mobile_directory', { path, backupSource: backupSource ?? null });
+}
+
 /** 申请外部存储完整访问权限（Android 跳转系统设置页） */
 export function requestAllFilesAccess(): Promise<void> {
   return invoke<void>('request_all_files_access');

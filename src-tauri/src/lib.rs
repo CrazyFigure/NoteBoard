@@ -270,6 +270,7 @@ pub fn run() {
             // 平台信息与移动端原生桥接
             mobile_bridge::commands::get_platform_info,
             mobile_bridge::commands::ensure_default_workspace,
+            mobile_bridge::commands::prepare_mobile_directory,
             mobile_bridge::commands::request_all_files_access,
             mobile_bridge::commands::take_incoming_files,
             mobile_bridge::commands::share_file,

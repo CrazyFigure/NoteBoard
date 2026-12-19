@@ -108,15 +108,24 @@ fn local_dir(cfg: &SyncConfigFile) -> SyncResult<PathBuf> {
         return Err(SyncError::config("请先选择本地备份文件夹"));
     }
     let p = PathBuf::from(dir);
-    if let Ok(root) = std::fs::canonicalize(cfg.sync.root_dir.trim()) {
-        if let Ok(target) = std::fs::canonicalize(&p) {
-            if target.starts_with(&root) {
-                return Err(SyncError::config("备份文件夹不能位于同步文件夹内部"));
-            }
-        }
-    }
-    std::fs::create_dir_all(&p).map_err(|e| SyncError::local(format!("创建备份文件夹失败：{}", e)))?;
+    ensure_backup_dir(&p, Path::new(cfg.sync.root_dir.trim()))?;
     Ok(p)
+}
+
+/// 手输路径可能尚不存在，创建前检查最近的已有父目录，创建后再按真实路径复核。
+pub fn ensure_backup_dir(dir: &Path, sync_root: &Path) -> SyncResult<()> {
+    let root = std::fs::canonicalize(sync_root).ok();
+    let check = |target: &Path| -> SyncResult<()> {
+        if root.as_ref().is_some_and(|root| target.starts_with(root)) {
+            return Err(SyncError::config("备份文件夹不能位于同步文件夹内部"));
+        }
+        Ok(())
+    };
+    if let Some(parent) = dir.ancestors().find(|path| path.exists()) {
+        check(&std::fs::canonicalize(parent)?)?;
+    }
+    std::fs::create_dir_all(dir).map_err(|e| SyncError::local(format!("创建备份文件夹失败：{}", e)))?;
+    check(&std::fs::canonicalize(dir)?)
 }
 
 async fn list_raw(cfg: &SyncConfigFile) -> SyncResult<Vec<RemoteFile>> {
@@ -403,6 +412,33 @@ pub async fn restore_to_sync_root(cfg: &SyncConfigFile, name: &str) -> SyncResul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 新建子目录也不能绕过同步边界，同级目录可完成备份、列出、恢复及删除。
+    #[test]
+    fn local_backup_directory_round_trip() {
+        let base = tempfile::tempdir().unwrap();
+        let root = base.path().join("笔记");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("测试.md"), "正文").unwrap();
+        let nested = root.join("新建/备份");
+        assert!(ensure_backup_dir(&nested, &root).is_err());
+        assert!(!nested.exists());
+        assert!(ensure_backup_dir(&root, &root).is_err());
+        let mut cfg = SyncConfigFile::default();
+        cfg.device_id = "12345678abcd".into();
+        cfg.sync.root_dir = root.to_string_lossy().into_owned();
+        cfg.backup.local_dir = base.path().join("笔记备份/本地").to_string_lossy().into_owned();
+        super::super::runtime::block_on(async {
+            let report = run_backup(&cfg, "manual").await;
+            assert!(report.ok, "{}", report.message);
+            let list = list_backups(&cfg).await.unwrap();
+            assert_eq!(list.len(), 1);
+            let restored = restore_to_dir(&cfg, &list[0].name, base.path()).await.unwrap();
+            assert_eq!(std::fs::read_to_string(Path::new(&restored).join("测试.md")).unwrap(), "正文");
+            delete_backup(&cfg, &list[0].name).await.unwrap();
+            assert!(list_backups(&cfg).await.unwrap().is_empty());
+        });
+    }
 
     #[test]
     fn backup_name_round_trip() {

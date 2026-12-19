@@ -1534,3 +1534,39 @@ html[data-platform='mobile'] body {
     top: 8px !important;
   }
 }
+
+/* 安卓目录输入和选择面板共用换行布局，长路径不挤压确认按钮。 */
+.nb-android-directory {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nb-android-directory > .nb-sync-input,
+.nb-android-directory > small,
+.nb-android-path,
+.nb-android-picker .nb-m-action-list {
+  flex: 0 0 100%;
+  min-width: 0;
+}
+
+.nb-android-directory > [role='alert'] {
+  color: var(--error-500, #ef4444);
+}
+
+.nb-android-picker {
+  padding: 8px 16px 16px;
+  font-size: 13px;
+}
+
+.nb-android-picker .nb-m-action:hover {
+  background: var(--toolbar-hover, rgba(0, 0, 0, 0.05));
+}
+
+.nb-android-picker .nb-m-action:active {
+  background: var(--toolbar-active, rgba(0, 0, 0, 0.09));
+}

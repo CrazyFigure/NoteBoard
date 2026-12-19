@@ -23,7 +23,10 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { Tooltip } from '../../components/Tooltip';
 import * as ipc from '../../core/ipc/commands';
 import type { BackupInfo, SyncConfigFile, SyncProviderConfig } from '../../core/ipc/types';
-import { IS_MOBILE_UI, IS_WEB, USES_WINDOWS_PATHS } from '../../core/platform';
+import { isSubPath, sameKey } from '../explorer/pathUtils';
+import { useMobileStore } from '../../mobile/mobileStore';
+import { AndroidDirectoryField, AndroidDirectoryPicker } from '../../mobile/AndroidDirectory';
+import { IS_MOBILE_UI, IS_WEB, TARGET_PLATFORM, USES_WINDOWS_PATHS } from '../../core/platform';
 import { describeSyncReport, SYNC_TOAST_KEY, useSyncStore } from '../../stores/syncStore';
 import { showToast } from '../../stores/toastStore';
 import { ImageDirOutsideSyncNotice, useImageDirOutsideSync } from '../../components/settings/ImageStorageSettingsCard';
@@ -253,7 +256,15 @@ function SyncSection({ draft, update, flush }: { draft: SyncConfigFile; update: 
       <div className="nb-sync-field">
         <span>同步文件夹</span>
         <div className="nb-sync-path">
-          {IS_MOBILE_UI ? (
+          {TARGET_PLATFORM === 'android' ? (
+            <AndroidDirectoryField label="同步文件夹" value={draft.sync.rootDir}
+              validate={(path) => {
+                // 避免误将整部手机或已有的本地备份纳入同步。
+                if (sameKey(path, useMobileStore.getState().platform?.externalRoot)) return '请选择手机存储中的子文件夹';
+                if (draft.backup.target === 'local' && isSubPath(path, draft.backup.localDir)) return '同步文件夹不能包含本地备份文件夹';
+              }}
+              onSelect={(path) => update((c) => { c.sync.rootDir = path; }, true)} />
+          ) : IS_MOBILE_UI ? (
             <input
               className="nb-sync-input"
               type="text"
@@ -445,6 +456,7 @@ function BackupSection({ draft, update, flush }: { draft: SyncConfigFile; update
   const last = status?.lastBackup ?? null;
   const backingUp = status?.backingUp ?? false;
   const backup = draft.backup;
+  const [restoreItem, setRestoreItem] = useState<BackupInfo | null>(null);
   const [list, setList] = useState<BackupInfo[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [loadingList, setLoadingList] = useState(false);
@@ -502,8 +514,9 @@ function BackupSection({ draft, update, flush }: { draft: SyncConfigFile; update
     }
   };
 
-  const restoreToOther = async (item: BackupInfo) => {
-    const selected = await open({ directory: true, multiple: false, title: '选择恢复到的文件夹' });
+  const restoreToOther = async (item: BackupInfo, path?: string) => {
+    if (TARGET_PLATFORM === 'android' && !path) { setRestoreItem(item); return; }
+    const selected = path ?? await open({ directory: true, multiple: false, title: '选择恢复到的文件夹' });
     if (typeof selected !== 'string') return;
     try {
       const msg = await ipc.backupRestore(item.name, selected);
@@ -559,6 +572,7 @@ function BackupSection({ draft, update, flush }: { draft: SyncConfigFile; update
       </div>
       <div className="nb-sync-muted">
         备份同步文件夹中的全部文件（不含回收站），打包为 ZIP；备份与同步开关相互独立，未开启同步也可以备份。
+        {TARGET_PLATFORM === 'android' && !draft.sync.rootDir && '请先在上方设置同步文件夹，可直接使用「我的笔记」。'}
       </div>
 
       <ToggleRow
@@ -625,17 +639,22 @@ function BackupSection({ draft, update, flush }: { draft: SyncConfigFile; update
         <div className="nb-sync-field">
           <span>{IS_WEB ? '服务器备份目录' : '本地备份文件夹'}</span>
           <div className="nb-sync-path">
-            <Tooltip content={backup.localDir} disabled={!backup.localDir} side="top" sideOffset={4}>
-              <input className="nb-sync-input" type="text" readOnly value={backup.localDir} placeholder="尚未选择" />
-            </Tooltip>
-            {!IS_MOBILE_UI && (
+            {TARGET_PLATFORM === 'android' ? (
+              <AndroidDirectoryField label="本地备份文件夹" value={backup.localDir} backupSource={draft.sync.rootDir}
+                onSelect={(path) => update((c) => { c.backup.localDir = path; }, true)} />
+            ) : (
+              <Tooltip content={backup.localDir} disabled={!backup.localDir} side="top" sideOffset={4}>
+                <input className="nb-sync-input" type="text" readOnly value={backup.localDir} placeholder="尚未选择" />
+              </Tooltip>
+            )}
+            {(!IS_MOBILE_UI || IS_WEB) && (
               <button type="button" className="nb-btn-secondary" onClick={chooseLocalDir}>
                 <FolderOpen size={14} />
                 {IS_WEB ? '使用服务器备份目录' : '选择文件夹'}
               </button>
             )}
           </div>
-          <small>{IS_WEB ? '备份保存在持久化数据卷内，与同步工作区分开；迁移时一并备份整个数据卷' : '建议选择另一块硬盘、U 盘或网盘同步目录；不能位于同步文件夹内部'}</small>
+          <small>{IS_WEB ? '备份保存在持久化数据卷内，与同步工作区分开；迁移时一并备份整个数据卷' : TARGET_PLATFORM === 'android' ? '请选择同步文件夹之外的位置。使用手机存储需要授予所有文件访问权限。' : '建议选择另一块硬盘、U 盘或网盘同步目录；不能位于同步文件夹内部'}</small>
         </div>
       ) : (
         <div className="nb-sync-field">
@@ -687,9 +706,9 @@ function BackupSection({ draft, update, flush }: { draft: SyncConfigFile; update
                       <ArchiveRestore size={15} />
                     </button>
                   </Tooltip>
-                  {!IS_MOBILE_UI && (
+                  {(!IS_MOBILE_UI || TARGET_PLATFORM === 'android') && (
                     <Tooltip content="恢复到其他文件夹" side="top" sideOffset={4}>
-                      <button type="button" className="nb-sync-icon-btn" onClick={() => void restoreToOther(item)}>
+                      <button type="button" className="nb-sync-icon-btn" aria-label="恢复到其他文件夹" onClick={() => void restoreToOther(item)}>
                         <FolderOutput size={15} />
                       </button>
                     </Tooltip>
@@ -706,6 +725,10 @@ function BackupSection({ draft, update, flush }: { draft: SyncConfigFile; update
         )}
       </div>
 
+      {restoreItem && (
+        <AndroidDirectoryPicker label="恢复到其他文件夹" value="" onClose={() => setRestoreItem(null)}
+          onSelect={(path) => restoreToOther(restoreItem, path)} />
+      )}
       <ConfirmDialog
         open={confirm?.type === 'restore-root'}
         title="恢复备份到同步文件夹"

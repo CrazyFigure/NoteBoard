@@ -11,7 +11,8 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { Tooltip } from '../Tooltip';
 import * as ipc from '../../core/ipc/commands';
 import type { ImageStorageMode } from '../../core/ipc/types';
-import { IS_MOBILE_UI } from '../../core/platform';
+import { AndroidDirectoryField } from '../../mobile/AndroidDirectory';
+import { IS_MOBILE_UI, TARGET_PLATFORM } from '../../core/platform';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useSyncStore } from '../../stores/syncStore';
 import { showToast } from '../../stores/toastStore';
@@ -63,6 +64,11 @@ function useImageDirModel() {
     ? '多端同步与自动备份'
     : syncConfig?.sync.enabled ? '多端同步' : '自动备份';
 
+  /** 安卓目录选择和原有迁移流程都在写入前检查同步边界。 */
+  const validateLocation = (path: string) => resolveGlobalDir({ globalRoot: path, imageDirName: file.imageDirName, sync }).outsideSync
+    ? `已开启${syncLabel}，统一目录必须位于同步文件夹内，请选择同步文件夹或其中的子文件夹`
+    : undefined;
+
   /**
    * 更换统一目录位置；nextRoot 为空表示跟随同步文件夹。
    * 同步 / 备份开启时拒绝同步文件夹外的位置；原统一目录已存在时打开迁移预览，把旧图片一并搬过去。
@@ -70,11 +76,12 @@ function useImageDirModel() {
   const changeLocation = async (nextRoot: string) => {
     const next = nextRoot.trim();
     if (next === globalRoot || (next && sameDir(next, globalRoot))) return;
-    const nextState = resolveGlobalDir({ globalRoot: next, imageDirName: file.imageDirName, sync });
-    if (nextState.outsideSync) {
-      showToast(`已开启${syncLabel}，统一目录必须位于同步文件夹内，请选择同步文件夹或其中的子文件夹`, 'warning', 6000);
+    const warning = validateLocation(next);
+    if (warning) {
+      showToast(warning, 'warning', 6000);
       return;
     }
+    const nextState = resolveGlobalDir({ globalRoot: next, imageDirName: file.imageDirName, sync });
     setFile({ imageGlobalRoot: next });
     const target = nextState.effectiveDir;
     if (!target) return;
@@ -99,7 +106,7 @@ function useImageDirModel() {
     if (typeof selected === 'string' && selected) await changeLocation(selected);
   };
 
-  return { file, setFile, sync, mode, dirName, globalRoot, state, scanRoots, explorerRoot, syncLabel, migration, setMigration, changeLocation, pickLocation };
+  return { file, setFile, sync, mode, dirName, globalRoot, state, scanRoots, explorerRoot, syncLabel, migration, setMigration, validateLocation, changeLocation, pickLocation };
 }
 
 type ImageDirModel = ReturnType<typeof useImageDirModel>;
@@ -151,7 +158,7 @@ export function ImageDirOutsideSyncNotice() {
 export function ImageStorageSettingsCard() {
   const model = useImageDirModel();
   const { file, setFile, sync, mode, dirName, globalRoot, state, scanRoots, explorerRoot, migration, setMigration, changeLocation, pickLocation } = model;
-  // 移动端没有文件夹选择框，直接输入路径，失焦时生效
+  // 其他移动布局保留原有的失焦保存方式。
   const [mobileLocation, setMobileLocation] = useState(globalRoot);
   useEffect(() => setMobileLocation(globalRoot), [globalRoot]);
 
@@ -257,7 +264,9 @@ export function ImageStorageSettingsCard() {
             /{dirName} 所在的文件夹，可随时更改，更改后可将原有图片一并迁移。{sync.root ? '未选择时跟随同步文件夹。' : ''}开启同步或备份时需位于同步文件夹内。
           </div>
           <div className="nb-image-mode-location">
-            {IS_MOBILE_UI ? (
+            {TARGET_PLATFORM === 'android' ? (
+              <AndroidDirectoryField label="统一目录位置" value={globalRoot} validate={model.validateLocation} onSelect={changeLocation} />
+            ) : IS_MOBILE_UI ? (
               <input
                 className="nb-image-mode-location-input"
                 type="text"

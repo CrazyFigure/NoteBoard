@@ -27,7 +27,8 @@ import { AutoCheckUpdateToggle } from './AutoCheckUpdateToggle';
 import { RELEASE_CHANNELS } from '../../core/releaseChannel';
 import { Tooltip } from '../Tooltip';
 import type { ExplorerOpenMode, HtmlOpenMode, TitleBarButtons } from '../../core/ipc/types';
-import { IS_MOBILE_UI, IS_WEB } from '../../core/platform';
+import { AndroidDirectoryField } from '../../mobile/AndroidDirectory';
+import { IS_MOBILE_UI, IS_WEB, TARGET_PLATFORM } from '../../core/platform';
 // 栏目元数据与设置搜索索引
 import { SHOW_ACCOUNT, SHOW_SYNC, SUPPORTS_SYSTEM_INTEGRATION, TAB_LABELS, searchSettings, type SettingsSearchEntry, type TabType } from './settingsSearchIndex';
 import { GlobalShortcutRecorder } from './GlobalShortcutRecorder';
@@ -1481,24 +1482,30 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                   <div style={{ fontSize: 11, color: 'var(--editor-text-muted)' }}>
                     新建文件和有修改的文件会另存为“时间-序号-文件名”。编辑期间持续覆盖同一副本，正常保存后自动清理；暂存关闭或异常退出时保留。
                   </div>
-                  <Tooltip content={settings.file.stagingDirectory ?? ''} disabled={!settings.file.stagingDirectory} side="top" sideOffset={4}>
-                    <input
-                      type="text"
-                      readOnly
-                      value={settings.file.stagingDirectory ?? ''}
-                      style={{ ...inputStyle, width: '100%', maxWidth: 'none', padding: '6px 10px' }}
-                    />
-                  </Tooltip>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    {/* 移动端系统目录选择器返回 content:// 地址且没有资源管理器，仅保留恢复默认 */}
-                    {!IS_MOBILE_UI && (
-                      <button type="button" className="nb-btn-secondary" onClick={handleChooseStagingDirectory}>选择位置</button>
-                    )}
-                    <button type="button" className="nb-btn-secondary" onClick={handleResetStagingDirectory}>恢复默认</button>
-                    {!IS_MOBILE_UI && (
-                      <button type="button" className="nb-btn-secondary" onClick={handleOpenStagingDirectory}>在资源管理器中打开</button>
-                    )}
-                  </div>
+                  {TARGET_PLATFORM === 'android' ? (
+                    <AndroidDirectoryField label="暂存文件夹" value={settings.file.stagingDirectory ?? ''}
+                      onSelect={(stagingDirectory) => setFile({ stagingDirectory })} onReset={handleResetStagingDirectory} />
+                  ) : (
+                    <Tooltip content={settings.file.stagingDirectory ?? ''} disabled={!settings.file.stagingDirectory} side="top" sideOffset={4}>
+                      <input
+                        type="text"
+                        readOnly
+                        value={settings.file.stagingDirectory ?? ''}
+                        style={{ ...inputStyle, width: '100%', maxWidth: 'none', padding: '6px 10px' }}
+                      />
+                    </Tooltip>
+                  )}
+                  {TARGET_PLATFORM !== 'android' && (
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      {!IS_MOBILE_UI && (
+                        <button type="button" className="nb-btn-secondary" onClick={handleChooseStagingDirectory}>选择位置</button>
+                      )}
+                      <button type="button" className="nb-btn-secondary" onClick={handleResetStagingDirectory}>恢复默认</button>
+                      {!IS_MOBILE_UI && (
+                        <button type="button" className="nb-btn-secondary" onClick={handleOpenStagingDirectory}>在资源管理器中打开</button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* ── 4.4 图片目录设置：存放位置（文档同级 / 统一目录）与整理现有图片 ── */}
