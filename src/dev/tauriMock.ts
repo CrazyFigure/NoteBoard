@@ -604,6 +604,12 @@ function payloadOf(path: string) {
 
 let listenerId = 0;
 let mockFullscreen = false;
+// 预置若干样例最近文件（包含一个不存在的文件，便于开发预览置灰效果）
+let mockRecentFiles: Array<{ path: string; isDir: boolean; openedAt: number }> = [
+  { path: `${WORKSPACE}/项目笔记/部署图.drawio`, isDir: false, openedAt: now - 5 * 60_000 },
+  { path: `${WORKSPACE}/架构草图.excalidraw`, isDir: false, openedAt: now - 25 * 60_000 },
+  { path: `${WORKSPACE}/已删除的旧草稿.md`, isDir: false, openedAt: now - 2 * 3600_000 },
+];
 
 /** 安装模拟（必须在应用首次 invoke 之前调用） */
 export function installTauriMock(): void {
@@ -660,10 +666,26 @@ export function installTauriMock(): void {
       case 'save_favorites':
       case 'save_session':
       case 'clear_session':
-      case 'push_recent':
       case 'record_web_spans':
       case 'delete_staged_file':
         return null;
+      case 'list_recent':
+        return { schemaVersion: 1, files: mockRecentFiles.filter((i) => !i.isDir), dirs: mockRecentFiles.filter((i) => i.isDir) };
+      case 'push_recent': {
+        const recentPath = String(args.path ?? '');
+        if (recentPath) {
+          mockRecentFiles = [
+            { path: recentPath, isDir: Boolean(args.isDir), openedAt: Date.now() },
+            ...mockRecentFiles.filter((item) => item.path !== recentPath),
+          ].slice(0, 200);
+        }
+        return null;
+      }
+      case 'list_open_documents':
+        return [];
+      case 'create_window':
+        console.info('[tauriMock] create_window', args.intent);
+        return { label: 'nb-mock-2' };
       case 'list_incoming_transfers':
         // 浏览器开发没有跨原生窗口迁移，保持新握手接口返回空队列。
         return [];

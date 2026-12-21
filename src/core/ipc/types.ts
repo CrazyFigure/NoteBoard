@@ -527,6 +527,26 @@ export interface SessionSnapshot {
   windows: SessionWindowSnapshot[];
 }
 
+// ── 最近打开 ──
+
+/** 单条最近打开记录（兼容桌面 openedAt 与 Web 服务端 lastOpened 字段） */
+export interface RecentEntry {
+  path: string;
+  isDir: boolean;
+  openedAt?: number;
+  lastOpened?: number;
+}
+
+/** 桌面后端返回的最近打开列表结构 */
+export interface RecentListDto {
+  schemaVersion?: number;
+  files: RecentEntry[];
+  dirs: RecentEntry[];
+}
+
+/** 兼容桌面对象结构与 Web 服务端数组结构的最近打开响应 */
+export type ListRecentResponse = RecentListDto | RecentEntry[];
+
 /** 新建格式入口布局（主页与「+」菜单共用）：各存格式 id 的有序列表 */
 export interface CreateFormatsLayout {
   /** 直接展示 */

@@ -196,6 +196,7 @@ pub fn run() {
             registry::commands::reconcile_documents,
             registry::commands::set_document_dirty,
             registry::commands::find_document_owner,
+            registry::commands::list_open_documents,
             // fsio
             fsio::commands::read_document,
             // XMind 直接打开保留二进制正文，不能走普通文本解码。

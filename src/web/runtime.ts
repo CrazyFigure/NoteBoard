@@ -1,7 +1,7 @@
 // 网页构建专属平台适配：替换 Tauri 的 IPC / 文件选择器 / 窗口接口。
 // 原生构建不会引用本文件，服务器文件使用虚拟 POSIX 路径，浏览器本地文件需显式上传。
 import { DEFAULT_SETTINGS, migrateSettings } from '../stores/settingsStore';
-import type { FileTreeNode, Settings, OpenRequestItemDto } from '../core/ipc/types';
+import type { FileTreeNode, Settings, OpenRequestItemDto, WindowIntent } from '../core/ipc/types';
 import { useDocumentStore } from '../stores/documentStore';
 import { installWebClipboardFallback } from './clipboard';
 import './web.css';
@@ -29,10 +29,67 @@ let syncAvailable = false;
 /** 启动时读取服务能力；未设账号、非管理员或工作进程未构建时不给出可操作的同步入口。 */
 export function canUseWebSync(): boolean { return syncAvailable; }
 
+const WEB_OPEN_HANDOFF_PREFIX = 'nb-web-open-handoff:';
+const WEB_OPEN_HANDOFF_TTL_MS = 2 * 60_000;
+
+/** 清理过期的跨标签页打开手递载荷 */
+function pruneExpiredWebHandoffs(): void {
+  if (typeof localStorage === 'undefined') return;
+  const now = Date.now();
+  const keysToRemove: string[] = [];
+  for (let i = 0; i < localStorage.length; i += 1) {
+    const k = localStorage.key(i);
+    if (!k || !k.startsWith(WEB_OPEN_HANDOFF_PREFIX)) continue;
+    try {
+      const parsed = JSON.parse(localStorage.getItem(k) || 'null') as { createdAt?: number } | null;
+      if (!parsed || typeof parsed.createdAt !== 'number' || now - parsed.createdAt > WEB_OPEN_HANDOFF_TTL_MS) {
+        keysToRemove.push(k);
+      }
+    } catch {
+      keysToRemove.push(k);
+    }
+  }
+  keysToRemove.forEach((k) => localStorage.removeItem(k));
+}
+
+/** 消费新标签页 URL 上的 openToken，将待打开文件路径写入本地队列 */
+function consumeWebOpenToken(): void {
+  if (typeof window === 'undefined' || typeof localStorage === 'undefined') return;
+  pruneExpiredWebHandoffs();
+  const url = new URL(location.href);
+  const token = url.searchParams.get('openToken');
+  if (!token) return;
+  const storageKey = `${WEB_OPEN_HANDOFF_PREFIX}${token}`;
+  const raw = localStorage.getItem(storageKey);
+  localStorage.removeItem(storageKey);
+  url.searchParams.delete('openToken');
+  const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+  window.history.replaceState(null, '', nextUrl);
+  if (!raw) return;
+  try {
+    const parsed = JSON.parse(raw) as { paths?: unknown };
+    const paths = Array.isArray(parsed.paths)
+      ? parsed.paths.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      : [];
+    if (paths.length === 0) return;
+    const batchId = randomId();
+    for (const filePath of paths) {
+      queue.push({
+        request: { path: filePath, source: 'dialog', requestId: randomId(), batchId, sequence: ++sequence, cwd: null },
+        queueVersion: sequence,
+      });
+    }
+  } catch {
+    // 手递载荷损坏时静默忽略，新标签页正常启动
+  }
+}
+
 /** 在 React 启动前连接同步事件，身份验证沿用页面 HTTP Basic 登录状态。 */
 export async function initializeWebRuntime(): Promise<void> {
   // 服务器 IP + HTTP 也能复制文本；图片复制和主动粘贴仍遵循浏览器 HTTPS 权限限制。
   installWebClipboardFallback();
+  // 在 window_listeners_ready 之前消费新窗口打开意图，保证启动模式判定为 explicit-open
+  consumeWebOpenToken();
   const capabilities = await request<{ syncAvailable: boolean; authEnabled: boolean; historyAvailable?: boolean; account?: WebAccount | null; searchAvailable?: boolean; searchEnabled?: boolean }>('web_capabilities');
   syncAvailable = capabilities.syncAvailable;
   setWebAccount(capabilities.authEnabled ? capabilities.account ?? null : null);
@@ -166,6 +223,7 @@ export async function invoke<T>(command: string, rawArgs: Record<string, unknown
     case 'register_document': registrations.add(String(args.key)); result = { type: 'ok' }; break;
     case 'unregister_document': registrations.delete(String(args.key)); revisions.delete(String(args.key)); readVersions.delete(String(args.key)); break;
     case 'find_document_owner': result = registrations.has(String(args.key)) ? label : null; break;
+    case 'list_open_documents': result = [...registrations]; break;
     case 'reconcile_documents': {
       const removed = [...registrations].filter((key) => !(args.keys as string[]).includes(key));
       removed.forEach((key) => registrations.delete(key));
@@ -201,7 +259,25 @@ export async function invoke<T>(command: string, rawArgs: Record<string, unknown
       result = dir;
       break;
     }
-    case 'create_window': window.open(location.pathname, '_blank', 'noopener,noreferrer'); result = { label }; break;
+    case 'create_window': {
+      const intent = args.intent as WindowIntent | undefined;
+      if (intent && intent.type === 'open-files' && Array.isArray(intent.paths) && intent.paths.length > 0) {
+        pruneExpiredWebHandoffs();
+        const token = randomId();
+        const storageKey = `${WEB_OPEN_HANDOFF_PREFIX}${token}`;
+        localStorage.setItem(storageKey, JSON.stringify({ paths: intent.paths, createdAt: Date.now() }));
+        const sep = location.pathname.includes('?') ? '&' : '?';
+        const opened = window.open(`${location.pathname}${sep}openToken=${encodeURIComponent(token)}`, '_blank', 'noopener,noreferrer');
+        if (!opened) {
+          localStorage.removeItem(storageKey);
+          throw new Error('浏览器拦截了新窗口，请允许弹出窗口后重试');
+        }
+      } else {
+        window.open(location.pathname, '_blank', 'noopener,noreferrer');
+      }
+      result = { label };
+      break;
+    }
     case 'close_window': window.close(); break;
     case 'read_xmind_file': {
       // 网页端继续使用受服务器工作区约束的二进制端点，与桌面返回相同的原始 ArrayBuffer。

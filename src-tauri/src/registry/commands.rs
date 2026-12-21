@@ -79,3 +79,32 @@ pub fn find_document_owner(
     let s = state.lock().unwrap();
     Ok(DocumentRegistry::find_owner(&s.documents, &key))
 }
+
+/// 查询当前进程内所有窗口已打开的文档键（纯函数，便于单元测试）
+pub fn list_open_documents_inner(s: &AppState) -> Vec<String> {
+    s.documents.values().map(|doc| doc.key.clone()).collect()
+}
+
+/// 列出所有窗口当前已打开的文档路径，供最近打开弹窗排除跨窗口已打开文件
+#[tauri::command]
+pub fn list_open_documents(state: State<'_, Mutex<AppState>>) -> Result<Vec<String>, String> {
+    let s = state.lock().unwrap();
+    Ok(list_open_documents_inner(&s))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dto::DocumentKind;
+
+    /// list_open_documents_inner 返回进程内所有窗口已注册的文档键
+    #[test]
+    fn list_open_documents_returns_all_windows() {
+        let mut s = AppState::default();
+        DocumentRegistry::register(&mut s.documents, "nb-main", r"C:\notes\a.md", DocumentKind::Markdown);
+        DocumentRegistry::register(&mut s.documents, "nb-2", r"C:\notes\b.md", DocumentKind::Markdown);
+        let mut keys = list_open_documents_inner(&s);
+        keys.sort();
+        assert_eq!(keys, vec![r"C:\notes\a.md".to_string(), r"C:\notes\b.md".to_string()]);
+    }
+}

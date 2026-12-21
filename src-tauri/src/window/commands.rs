@@ -129,6 +129,32 @@ pub fn enqueue_open_requests(
     Ok(result)
 }
 
+/// 注册新窗口并将 OpenFiles 意图写入新窗口的打开请求队列（纯函数，便于单元测试）
+pub fn register_window_with_intent_inner(s: &mut AppState, intent: WindowIntent) -> String {
+    let label = s.alloc_label();
+    let seq = label.trim_start_matches("nb-").parse::<u32>().unwrap_or(0);
+    s.register_window(label.clone(), manager::WindowRecord::new(label.clone(), seq));
+    if let WindowIntent::OpenFiles { ref paths } = intent {
+        // 仅在存在待打开路径时入队；新窗口握手时会据此进入 explicit-open 模式并按序打开
+        let non_empty: Vec<String> = paths
+            .iter()
+            .filter(|p| !p.trim().is_empty())
+            .cloned()
+            .collect();
+        if !non_empty.is_empty() {
+            intent::enqueue_open_requests_inner(
+                s,
+                &label,
+                non_empty,
+                None,
+                OpenRequestSource::Dialog,
+            );
+        }
+    }
+    s.intents.insert(label.clone(), intent);
+    label
+}
+
 /// 创建窗口（async fn 避免死锁）
 #[tauri::command]
 pub async fn create_window(
@@ -138,11 +164,7 @@ pub async fn create_window(
 ) -> Result<CreateWindowResponse, String> {
     let label = {
         let mut s = state.lock().unwrap();
-        let label = s.alloc_label();
-        let seq = label.trim_start_matches("nb-").parse::<u32>().unwrap_or(0);
-        s.intents.insert(label.clone(), intent);
-        s.register_window(label.clone(), manager::WindowRecord::new(label.clone(), seq));
-        label
+        register_window_with_intent_inner(&mut s, intent)
     };
 
     // 🔴 切线程建窗
@@ -773,6 +795,29 @@ mod tests {
             s.transfers.get(&transfer_id).unwrap().state,
             TransferState::Aborted
         );
+    }
+
+    /// OpenFiles 意图创建窗口时自动入队打开请求，握手进入 explicit-open 模式
+    #[test]
+    fn register_window_with_open_files_enqueues_requests() {
+        let mut s = AppState::default();
+        s.register_window(
+            "nb-main".into(),
+            crate::window::manager::WindowRecord::new("nb-main".into(), 0),
+        );
+        let label = register_window_with_intent_inner(
+            &mut s,
+            WindowIntent::OpenFiles {
+                paths: vec![r"C:\notes\first.md".into(), "   ".into(), r"C:\notes\second.md".into()],
+            },
+        );
+        let queue = s.open_requests.get(&label).expect("应已入队打开请求");
+        assert_eq!(queue.len(), 2);
+        assert_eq!(queue[0].path, r"C:\notes\first.md");
+        assert_eq!(queue[1].path, r"C:\notes\second.md");
+        let boot = intent::window_listeners_ready_inner(&mut s, &label);
+        assert_eq!(boot.startup_mode, "explicit-open");
+        assert!(!boot.is_sole_window);
     }
 
     /// 未注册文档（未命名迁移）：prepare 直接注册给目标窗口

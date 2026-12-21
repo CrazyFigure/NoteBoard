@@ -1,0 +1,494 @@
+/* NoteBoard 最近打开居中弹窗样式（仅随弹窗懒加载，不进入首屏 CSS 闭包）
+ * 全程引用主题语义变量，自适应晨光 / 琥珀 / 墨夜及全部预设配色与自定义壁纸背景。
+ */
+
+/* 纯色半透明遮罩：避免全窗口 backdrop-filter 在高频悬停/勾选时拖慢重绘 */
+.nb-recent-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9993;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.42);
+  animation: nb-recent-fade-in 120ms ease-out;
+}
+
+.nb-recent-dialog {
+  width: min(640px, 92vw);
+  max-height: min(640px, 84vh);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--editor-surface);
+  color: var(--editor-text);
+  border: 1px solid var(--editor-border);
+  border-radius: var(--radius-xl, 12px);
+  box-shadow: var(--shadow-lg, 0 20px 45px -10px rgba(0, 0, 0, 0.25), 0 6px 18px -4px rgba(0, 0, 0, 0.1));
+  font-family: var(--ui-font-family, sans-serif);
+  font-size: var(--ui-font-size, 13px);
+  animation: nb-recent-pop-in 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes nb-recent-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes nb-recent-pop-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nb-recent-overlay,
+  .nb-recent-dialog {
+    animation: none;
+  }
+}
+
+/* ── 顶部标题栏 ── */
+
+.nb-recent-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 16px 13px 18px;
+  border-bottom: 1px solid var(--editor-border);
+  background: var(--editor-bg);
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.nb-recent-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--editor-heading, var(--editor-text));
+}
+
+.nb-recent-title-icon {
+  color: var(--editor-accent);
+  flex-shrink: 0;
+}
+
+.nb-recent-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: var(--radius-md, 6px);
+  background: transparent;
+  color: var(--editor-text-muted);
+  cursor: pointer;
+  transition:
+    background-color var(--transition-fast, 150ms ease),
+    color var(--transition-fast, 150ms ease),
+    transform var(--transition-fast, 150ms ease);
+}
+
+/* ── 列表容器 ── */
+
+.nb-recent-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nb-recent-empty {
+  flex: 1;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--editor-text-muted);
+  user-select: none;
+}
+
+.nb-recent-empty-icon {
+  opacity: 0.45;
+}
+
+/* ── 单条文件行 ── */
+
+.nb-recent-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  min-height: 50px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg, 8px);
+  background: transparent;
+  color: var(--editor-text);
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color var(--transition-fast, 150ms ease),
+    border-color var(--transition-fast, 150ms ease),
+    transform var(--transition-fast, 150ms ease),
+    opacity var(--transition-fast, 150ms ease);
+}
+
+.nb-recent-row[data-selected='true'] {
+  background: rgba(var(--accent-strong-rgb, 59, 130, 246), 0.10);
+  border-color: rgba(var(--accent-strong-rgb, 59, 130, 246), 0.34);
+}
+
+.nb-recent-row.is-missing {
+  opacity: 0.52;
+  cursor: not-allowed;
+  background: transparent;
+  border-color: transparent;
+}
+
+.nb-recent-row.is-missing .nb-recent-row-icon {
+  filter: grayscale(1);
+}
+
+.nb-recent-row.is-missing .nb-recent-checkbox {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.nb-recent-checkbox {
+  flex-shrink: 0;
+}
+
+.nb-recent-row-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-md, 6px);
+  background: var(--editor-bg);
+  border: 1px solid var(--editor-border);
+  flex-shrink: 0;
+}
+
+.nb-recent-row-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nb-recent-row-name-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.nb-recent-row-name {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--editor-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nb-recent-row.is-missing .nb-recent-row-name {
+  color: var(--editor-text-muted);
+}
+
+.nb-recent-missing-tag {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  font-size: 11px;
+  line-height: 1.4;
+  border-radius: 999px;
+  background: var(--editor-bg);
+  border: 1px solid var(--editor-border);
+  color: var(--editor-text-muted);
+}
+
+.nb-recent-row-dir {
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--editor-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nb-recent-row-tail {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nb-recent-row-time {
+  font-size: 11.5px;
+  color: var(--editor-text-muted);
+  white-space: nowrap;
+}
+
+.nb-recent-quick-actions {
+  display: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.nb-recent-quick-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--control-border, var(--editor-border));
+  border-radius: var(--radius-md, 6px);
+  background: var(--editor-surface);
+  color: var(--editor-text-secondary, var(--editor-text));
+  cursor: pointer;
+  transition:
+    background-color var(--transition-fast, 150ms ease),
+    border-color var(--transition-fast, 150ms ease),
+    color var(--transition-fast, 150ms ease),
+    transform var(--transition-fast, 150ms ease);
+}
+
+/* ── 「更多」加载按钮 ── */
+
+.nb-recent-more-btn {
+  width: 100%;
+  margin-top: 6px;
+  padding: 8px 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--control-border, var(--editor-border));
+  border-radius: var(--radius-lg, 8px);
+  background: var(--editor-bg);
+  color: var(--editor-text-secondary, var(--editor-text));
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color var(--transition-fast, 150ms ease),
+    border-color var(--transition-fast, 150ms ease),
+    color var(--transition-fast, 150ms ease),
+    transform var(--transition-fast, 150ms ease);
+}
+
+/* ── 底部操作栏 ── */
+
+.nb-recent-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 16px;
+  border-top: 1px solid var(--editor-border);
+  background: var(--editor-bg);
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.nb-recent-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nb-recent-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: var(--radius-md, 6px);
+  border: 1px solid var(--control-border, var(--editor-border));
+  background: var(--editor-surface);
+  color: var(--editor-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--transition-fast, 150ms ease),
+    border-color var(--transition-fast, 150ms ease),
+    color var(--transition-fast, 150ms ease),
+    filter var(--transition-fast, 150ms ease),
+    transform var(--transition-fast, 150ms ease),
+    opacity var(--transition-fast, 150ms ease);
+}
+
+.nb-recent-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.nb-recent-btn-ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--editor-text-secondary, var(--editor-text));
+  padding: 0 10px;
+}
+
+.nb-recent-btn-primary {
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
+  color: var(--nb-on-accent, #ffffff);
+}
+
+/* ── Hover（仅支持悬停的指针启用，避免触摸端点击后残留高亮） ── */
+
+@media (hover: hover) {
+  .nb-recent-close-btn:hover {
+    background: var(--toolbar-hover);
+    color: var(--editor-text);
+  }
+
+  .nb-recent-row:not(.is-missing):not([data-selected='true']):hover {
+    background: var(--toolbar-hover);
+    border-color: var(--editor-border);
+  }
+
+  .nb-recent-row:not(.is-missing)[data-selected='true']:hover {
+    background: rgba(var(--accent-strong-rgb, 59, 130, 246), 0.14);
+    border-color: rgba(var(--accent-strong-rgb, 59, 130, 246), 0.46);
+  }
+
+  .nb-recent-row:not(.is-missing):hover .nb-recent-quick-actions,
+  .nb-recent-row:not(.is-missing):focus-within .nb-recent-quick-actions {
+    display: flex;
+  }
+
+  .nb-recent-row:not(.is-missing):hover .nb-recent-row-time,
+  .nb-recent-row:not(.is-missing):focus-within .nb-recent-row-time {
+    display: none;
+  }
+
+  .nb-recent-quick-btn:hover {
+    background: var(--toolbar-hover);
+    border-color: var(--editor-border-focus);
+    color: var(--editor-accent);
+  }
+
+  .nb-recent-more-btn:hover {
+    background: var(--toolbar-hover);
+    border-color: var(--editor-border-focus);
+    color: var(--editor-text);
+  }
+
+  .nb-recent-btn:not(:disabled):not(.nb-recent-btn-primary):hover {
+    background: var(--toolbar-hover);
+    border-color: var(--editor-border-focus);
+  }
+
+  .nb-recent-btn-primary:not(:disabled):hover {
+    filter: brightness(1.08);
+  }
+}
+
+/* ── Active 按压反馈（覆盖桌面与移动端全部设备） ── */
+
+.nb-recent-close-btn:active {
+  background: var(--toolbar-active);
+  transform: scale(0.92);
+}
+
+.nb-recent-row:not(.is-missing):active {
+  background: var(--toolbar-active);
+  transform: scale(0.992);
+}
+
+.nb-recent-quick-btn:active {
+  background: var(--toolbar-active);
+  transform: scale(0.92);
+}
+
+.nb-recent-more-btn:active {
+  background: var(--toolbar-active);
+  transform: scale(0.985);
+}
+
+.nb-recent-btn:not(:disabled):active {
+  transform: scale(0.96);
+}
+
+.nb-recent-btn:not(:disabled):not(.nb-recent-btn-primary):active {
+  background: var(--toolbar-active);
+}
+
+/* ── 窄屏与移动端适配 ── */
+
+@media (max-width: 640px) {
+  .nb-recent-overlay {
+    padding: 12px;
+  }
+
+  .nb-recent-dialog {
+    width: calc(100vw - 24px);
+    max-height: 82vh;
+    max-height: 82dvh;
+  }
+
+  .nb-recent-row {
+    min-height: 54px;
+    padding: 10px 10px;
+  }
+
+  .nb-recent-footer {
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+    gap: 8px;
+  }
+
+  .nb-recent-btn {
+    height: 36px;
+    padding: 0 12px;
+  }
+}
+
+[data-platform='mobile'] .nb-recent-dialog {
+  width: calc(100vw - 24px);
+  max-height: 82vh;
+  max-height: 82dvh;
+}
+
+[data-platform='mobile'] .nb-recent-row {
+  min-height: 54px;
+  padding: 10px 12px;
+}
+
+[data-platform='mobile'] .nb-recent-close-btn {
+  width: 36px;
+  height: 36px;
+}
+
+[data-platform='mobile'] .nb-recent-btn {
+  height: 38px;
+  padding: 0 14px;
+}
+
+[data-platform='mobile'] .nb-recent-footer {
+  padding-bottom: calc(11px + env(safe-area-inset-bottom, 0px));
+}
+
+[data-platform='mobile'] .nb-recent-quick-actions {
+  display: none !important;
+}

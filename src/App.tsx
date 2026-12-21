@@ -13,6 +13,7 @@ import { useWindowStore } from './stores/windowStore';
 import { useUpdateStore } from './stores/updateStore';
 import { useFontPackStore } from './stores/fontPackStore';
 import { useFavoritesStore } from './features/favorites/favoritesStore';
+import { useRecentFilesStore } from './features/recent/recentFilesStore';
 import * as ipc from './core/ipc/commands';
 import { startCursorNavigation } from './features/session/cursorNavigation';
 import { initShortcuts, registerShortcut } from './core/shortcuts';
@@ -57,6 +58,10 @@ const FavoritesManagerModal = lazy(() =>
 );
 const AddFavoriteModal = lazy(() =>
   import('./features/favorites/AddFavoriteModal').then((m) => ({ default: m.AddFavoriteModal })),
+);
+// 最近打开居中弹窗（首开按需装载，不进入首屏闭包）
+const RecentFilesModal = lazy(() =>
+  import('./features/recent/RecentFilesModal').then((m) => ({ default: m.RecentFilesModal })),
 );
 // 同步回收站弹窗（文件树「回收站」节点或设置页打开时装载）
 const SyncTrashDialog = lazy(() =>
@@ -244,10 +249,12 @@ export default function App() {
   // 🔴 S05：弹窗"曾经打开"状态（首开触发 lazy 装载；装载后保持挂载保留关闭动画）
   const favoritesManagerOpen = useFavoritesStore((s) => s.managerModalOpen);
   const addFavoriteOpen = useFavoritesStore((s) => s.addModalState.open);
+  const recentModalOpen = useRecentFilesStore((s) => s.modalOpen);
   const settingsEverOpened = useEverOpened(settingsModalVisible);
   const updateModalEverOpened = useEverOpened(updateModalOpen);
   const favoritesManagerEverOpened = useEverOpened(favoritesManagerOpen);
   const addFavoriteEverOpened = useEverOpened(addFavoriteOpen);
+  const recentEverOpened = useEverOpened(recentModalOpen);
   const syncTrashOpen = useSyncStore((s) => s.trashOpen);
   const syncUpdatePending = useSyncStore((s) => !!s.status?.updateConfirmation);
   const shareDialogOpen = useShareStore((s) => !!s.dialogPath);
@@ -390,6 +397,12 @@ export default function App() {
           {addFavoriteEverOpened && (
             <Suspense fallback={null}>
               <AddFavoriteModal />
+            </Suspense>
+          )}
+          {/* 全局最近打开弹窗（内部以 modalOpen 控制开关） */}
+          {recentEverOpened && (
+            <Suspense fallback={null}>
+              <RecentFilesModal />
             </Suspense>
           )}
           {/* 同步回收站（内部以 trashOpen 控制开关） */}

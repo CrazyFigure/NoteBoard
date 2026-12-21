@@ -261,6 +261,25 @@ test('草稿和最近记录按账号隔离，同一浏览器切换账号不串�
   assert.equal((await frank.send('ensure_staging_directory')).status, 400);
 });
 
+test('最近打开支持保存 200 条文件并按最新顺序去重', async (t) => {
+  const { as } = await fixture(t);
+  const admin = await as('admin', '管理员密码');
+  const names = Array.from({ length: 205 }, (_, i) => `note-${i + 1}.md`);
+  // 并行创建文件以验证写入与去重，同时校验最近打开超过 100 条时的 200 条上限与并发串行保护
+  await Promise.all(names.map((name) => admin.call('create_file', { dir: '/workspace', name })));
+  await Promise.all(names.slice(0, 15).map((name) => admin.call('push_recent', { path: `/workspace/${name}`, isDir: false })));
+  for (const name of names.slice(15)) {
+    await admin.call('push_recent', { path: `/workspace/${name}`, isDir: false });
+  }
+  await admin.call('push_recent', { path: '/workspace/note-50.md', isDir: false });
+  const recent = await admin.call('list_recent');
+  assert.equal(Array.isArray(recent), true);
+  assert.equal(recent.length, 200);
+  assert.equal(recent[0].path, '/workspace/note-50.md');
+  assert.equal(recent[0].openedAt > 0, true);
+  assert.equal(recent.filter((item) => item.path === '/workspace/note-50.md').length, 1);
+});
+
 test('反向代理声明 HTTPS 时会话 Cookie 带 Secure；同一来源连续失败触发限流', async (t) => {
   const { url, login } = await fixture(t);
   const secure = await fetch(`${url}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-NoteBoard-Request': '1', 'X-Forwarded-Proto': 'https' }, body: JSON.stringify({ username: 'admin', password: '管理员密码' }) });

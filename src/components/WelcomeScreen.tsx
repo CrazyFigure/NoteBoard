@@ -12,6 +12,7 @@ import {
   Archive,
   Star,
   FolderSync,
+  Clock,
 } from 'lucide-react';
 import { useSyncStore } from '../stores/syncStore';
 import { formatShortcut } from '../core/shortcuts';
@@ -26,6 +27,8 @@ interface WelcomeScreenProps {
   onOpenFolder?: () => void;
   onOpenStaging?: () => void;
   onOpenFavorites?: () => void;
+  /** 打开最近打开居中弹窗 */
+  onOpenRecent?: () => void;
   onNewMarkdown?: () => void;
   onNewText?: () => void;
   onNewMindmap?: () => void;
@@ -72,6 +75,7 @@ export function WelcomeScreen({
   onOpenFolder,
   onOpenStaging,
   onOpenFavorites,
+  onOpenRecent,
   onNewMarkdown,
   onNewText,
   onNewMindmap,
@@ -520,6 +524,67 @@ export function WelcomeScreen({
             </div>
           </button>
         ))}
+
+        {/* 最近打开入口：位于同步文件夹之前（未设置同步文件夹时位于主界面最底部） */}
+        {onOpenRecent ? (
+          <button
+            type="button"
+            className="nb-btn-card"
+            onClick={onOpenRecent}
+            style={{
+              gridColumn: '1 / -1',
+              display: 'flex',
+              alignItems: 'center',
+              gap: compact ? 8 : 12,
+              padding: compact ? '8px 10px' : '10px 14px',
+              minHeight: compact ? undefined : 57,
+              minWidth: 0,
+              border: '1px solid rgba(16, 185, 129, 0.18)',
+              borderRadius: 8,
+              background: 'rgba(16, 185, 129, 0.05)',
+              cursor: 'pointer',
+              fontSize: 13,
+              color: 'var(--editor-text)',
+              boxShadow: 'var(--shadow-sm, 0 1px 3px rgba(0, 0, 0, 0.03))',
+              transition: 'all var(--transition-fast, 150ms ease)',
+              textAlign: 'left',
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = 'rgba(16, 185, 129, 0.10)';
+              e.currentTarget.style.borderColor = 'rgba(16, 185, 129, 0.38)';
+              e.currentTarget.style.transform = 'translateY(-1px)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = 'rgba(16, 185, 129, 0.05)';
+              e.currentTarget.style.borderColor = 'rgba(16, 185, 129, 0.18)';
+              e.currentTarget.style.transform = 'translateY(0)';
+            }}
+            onMouseDown={(e) => {
+              e.currentTarget.style.transform = 'scale(0.99)';
+            }}
+            onMouseUp={(e) => {
+              e.currentTarget.style.transform = 'translateY(-1px)';
+            }}
+          >
+            <div
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: 6,
+                background: 'rgba(16, 185, 129, 0.10)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <Clock size={18} color="#10b981" />
+            </div>
+            <div style={{ flex: 1, minWidth: 0, fontWeight: 500, lineHeight: 1.3, whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
+              最近打开
+            </div>
+          </button>
+        ) : null}
 
         {/* 设置了同步文件夹时显示：横跨两列 */}
         {syncRoot && onOpenSyncFolder ? (

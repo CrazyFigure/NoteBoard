@@ -77,13 +77,97 @@ pub mod commands {
 
     // 多窗口可能近乎同时关闭；按 saved_at 比较并串行落盘，保证最终保留真正较晚的窗口。
     static SESSION_WRITE_LOCK: Mutex<()> = Mutex::new(());
+    // 多选或连续打开文件时串行更新最近打开列表，防止并发写覆盖丢记录。
+    static RECENT_WRITE_LOCK: Mutex<()> = Mutex::new(());
+    /// 最近文件最大持久化数量（高于前端展示上限 100，保证排除已打开文件后仍可展示满 100 条）
+    const MAX_RECENT_FILES: usize = 200;
+    /// 最近目录最大持久化数量
+    const MAX_RECENT_DIRS: usize = 50;
 
     fn session_path() -> PathBuf {
         app_data_dir().join(super::session_file_name())
     }
 
-    fn recent_path() -> PathBuf {
-        app_data_dir().join("recent.json")
+    fn recent_path_in_dir(dir: &std::path::Path) -> PathBuf {
+        dir.join("recent.json")
+    }
+
+    /// 生成用于最近打开去重的规范比较键（Windows 统一反斜杠并忽略大小写，POSIX 保留大小写）
+    pub fn recent_compare_key(path: &str) -> String {
+        let trimmed = path.trim();
+        if cfg!(windows) {
+            let mut norm = trimmed.replace('/', "\\");
+            // 非盘符根目录去除末尾反斜杠，避免同一路径因尾斜杠差异重复入列
+            if !matches!(norm.as_bytes(), [_, b':', b'\\']) {
+                while norm.ends_with('\\') {
+                    norm.pop();
+                }
+            }
+            norm.to_lowercase()
+        } else if trimmed == "/" {
+            "/".to_string()
+        } else {
+            trimmed.trim_end_matches('/').to_string()
+        }
+    }
+
+    /// 从指定数据目录读取最近打开列表
+    pub fn list_recent_in_dir(dir: &std::path::Path) -> Result<RecentList, String> {
+        let path = recent_path_in_dir(dir);
+        if !path.exists() {
+            return Ok(RecentList::default());
+        }
+        let content = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+        let list: RecentList = serde_json::from_str(&content).unwrap_or_default();
+        Ok(list)
+    }
+
+    /// 向指定数据目录写入最近打开记录（按规范键去重、最新置顶并分别截断上限）
+    pub fn push_recent_in_dir(
+        dir: &std::path::Path,
+        path: String,
+        is_dir: bool,
+    ) -> Result<(), String> {
+        let trimmed = path.trim().to_string();
+        if trimmed.is_empty() {
+            return Ok(());
+        }
+        let recent_path = recent_path_in_dir(dir);
+        if !dir.exists() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+
+        let mut list = if recent_path.exists() {
+            let content = std::fs::read_to_string(&recent_path).unwrap_or_default();
+            serde_json::from_str::<RecentList>(&content).unwrap_or_default()
+        } else {
+            RecentList::default()
+        };
+
+        let target_key = recent_compare_key(&trimmed);
+        let entry = RecentEntry {
+            path: trimmed,
+            is_dir,
+            opened_at: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as i64,
+        };
+
+        list.schema_version = 1;
+        if is_dir {
+            list.dirs.retain(|e| recent_compare_key(&e.path) != target_key);
+            list.dirs.insert(0, entry);
+            list.dirs.truncate(MAX_RECENT_DIRS);
+        } else {
+            list.files.retain(|e| recent_compare_key(&e.path) != target_key);
+            list.files.insert(0, entry);
+            list.files.truncate(MAX_RECENT_FILES);
+        }
+
+        let json = serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?;
+        crate::fsio::write::atomic_write(&recent_path, json.as_bytes())
+            .map_err(|e| e.to_string())
     }
 
     fn drafts_dir() -> PathBuf {
@@ -141,55 +225,19 @@ pub mod commands {
     /// 读取最近打开列表
     #[tauri::command]
     pub fn list_recent() -> Result<RecentList, String> {
-        let path = recent_path();
-        if !path.exists() {
-            return Ok(RecentList::default());
-        }
-        let content = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-        let list: RecentList = serde_json::from_str(&content).unwrap_or_default();
-        Ok(list)
+        let _guard = RECENT_WRITE_LOCK
+            .lock()
+            .map_err(|_| "最近打开写入锁已损坏，请重启 NoteBoard".to_string())?;
+        list_recent_in_dir(&app_data_dir())
     }
 
     /// 推入最近打开
     #[tauri::command]
     pub fn push_recent(path: String, is_dir: bool) -> Result<(), String> {
-        let recent_path = recent_path();
-        let dir = app_data_dir();
-        if !dir.exists() {
-            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        }
-
-        let mut list = {
-            if recent_path.exists() {
-                let content = std::fs::read_to_string(&recent_path).unwrap_or_default();
-                serde_json::from_str::<RecentList>(&content).unwrap_or_default()
-            } else {
-                RecentList::default()
-            }
-        };
-
-        let entry = RecentEntry {
-            path: path.clone(),
-            is_dir,
-            opened_at: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis() as i64,
-        };
-
-        if is_dir {
-            list.dirs.retain(|e| e.path != path);
-            list.dirs.insert(0, entry);
-            list.dirs.truncate(30);
-        } else {
-            list.files.retain(|e| e.path != path);
-            list.files.insert(0, entry);
-            list.files.truncate(30);
-        }
-
-        let json = serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?;
-        crate::fsio::write::atomic_write(&recent_path, json.as_bytes())
-            .map_err(|e| e.to_string())
+        let _guard = RECENT_WRITE_LOCK
+            .lock()
+            .map_err(|_| "最近打开写入锁已损坏，请重启 NoteBoard".to_string())?;
+        push_recent_in_dir(&app_data_dir(), path, is_dir)
     }
 
     /// 写入草稿
@@ -336,5 +384,51 @@ mod tests {
     fn debug_build_uses_separate_session_file() {
         let expected = if cfg!(debug_assertions) { "session-dev.json" } else { "session.json" };
         assert_eq!(session_file_name(), expected);
+    }
+
+    /// 最近打开支持保存 200 条文件与 50 条目录，且按规范键去重并将新记录置顶
+    #[test]
+    fn push_recent_keeps_up_to_200_files_dedupes_and_isolates_dirs() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "noteboard-recent-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_dir_all(&temp_dir);
+
+        // 写入 215 个文件，验证截断上限为 200 且最新文件位于队首
+        for idx in 0..215 {
+            commands::push_recent_in_dir(&temp_dir, format!("C:/notes/file-{idx}.md"), false).unwrap();
+        }
+        // 写入 60 个目录，验证目录独立上限为 50 且不影响文件数量
+        for idx in 0..60 {
+            commands::push_recent_in_dir(&temp_dir, format!("C:/folders/dir-{idx}"), true).unwrap();
+        }
+        // 重复打开旧文件（Windows 下测试斜杠与大小写差异去重）
+        let dup_path = if cfg!(windows) {
+            "c:\\notes\\file-100.md".to_string()
+        } else {
+            "C:/notes/file-100.md".to_string()
+        };
+        commands::push_recent_in_dir(&temp_dir, dup_path.clone(), false).unwrap();
+
+        let list = commands::list_recent_in_dir(&temp_dir).unwrap();
+        assert_eq!(list.schema_version, 1);
+        assert_eq!(list.files.len(), 200);
+        assert_eq!(list.dirs.len(), 50);
+        assert_eq!(list.files[0].path, dup_path);
+        assert_eq!(
+            list.files
+                .iter()
+                .filter(|item| commands::recent_compare_key(&item.path) == commands::recent_compare_key("C:/notes/file-100.md"))
+                .count(),
+            1
+        );
+        assert_eq!(list.dirs[0].path, "C:/folders/dir-59");
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

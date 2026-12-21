@@ -32,6 +32,7 @@ import type {
   StagingDocument,
   StagingResult,
   SessionSnapshot,
+  ListRecentResponse,
   FontPackStatus,
   BoardFontPackStatus,
   FavoritesData,
@@ -246,6 +247,11 @@ export function setDocumentDirty(key: string, isDirty: boolean): Promise<void> {
 //    JSON 序列化结果就是 string | null 本身，不是 { ownerLabel } 包装对象。
 export function findDocumentOwner(key: string): Promise<string | null> {
   return invoke<string | null>('find_document_owner', { key });
+}
+
+/** 查询当前进程内所有窗口已打开的文档路径 */
+export function listOpenDocuments(): Promise<string[]> {
+  return invoke<string[]>('list_open_documents');
 }
 
 // ── 文件 I/O ──
@@ -481,8 +487,8 @@ export function clearSession(): Promise<void> {
   return invoke<void>('clear_session');
 }
 
-export function listRecent(): Promise<unknown[]> {
-  return invoke<unknown[]>('list_recent');
+export function listRecent(): Promise<ListRecentResponse> {
+  return invoke<ListRecentResponse>('list_recent');
 }
 
 export function pushRecent(path: string, isDir: boolean): Promise<void> {

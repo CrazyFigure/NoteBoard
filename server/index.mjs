@@ -51,6 +51,10 @@ export async function createWebServer(options = {}) {
   // 公开模式没有登录，所有访问者使用原有的管理员空间。
   const publicUser = { id: ADMIN_ID, username: '', role: 'admin' };
   const streams = new Set();
+  // 按用户空间与浏览器标识串行更新最近打开列表，防止多选打开时并发读改写丢失记录
+  const recentWriteQueues = new Map();
+  const MAX_RECENT_FILES = 200;
+  const MAX_RECENT_DIRS = 50;
 
   /** 请求体设置硬上限，同时校验声明长度；上传原始字节，避免数组膨胀内存。 */
   async function body(req, limit = MAX_FILE_BYTES + 1024 * 1024) {
@@ -333,8 +337,35 @@ export async function createWebServer(options = {}) {
       case 'push_recent': {
         await spaces.route(user, args.path, 'read');
         const files = (await own()).files;
-        const recent = await files.loadState(`${key()}-recent`, []);
-        await files.saveState(`${key()}-recent`, [{ path: args.path, isDir: args.isDir, lastOpened: Date.now() }, ...recent.filter((item) => item.path !== args.path)].slice(0, 100));
+        const stateKey = `${key()}-recent`;
+        const queueKey = `${user.id}:${stateKey}`;
+        const prev = recentWriteQueues.get(queueKey) ?? Promise.resolve();
+        const task = prev.catch(() => {}).then(async () => {
+          const recent = await files.loadState(stateKey, []);
+          const now = Date.now();
+          const entry = { path: args.path, isDir: Boolean(args.isDir), openedAt: now, lastOpened: now };
+          const deduped = [entry, ...(Array.isArray(recent) ? recent : []).filter((item) => item && item.path !== args.path)];
+          // 文件与目录分别截断上限，保持文件最多 200 条、目录最多 50 条
+          let fileCount = 0;
+          let dirCount = 0;
+          const trimmed = deduped.filter((item) => {
+            if (item.isDir) {
+              if (dirCount >= MAX_RECENT_DIRS) return false;
+              dirCount += 1;
+              return true;
+            }
+            if (fileCount >= MAX_RECENT_FILES) return false;
+            fileCount += 1;
+            return true;
+          });
+          await files.saveState(stateKey, trimmed);
+        });
+        recentWriteQueues.set(queueKey, task);
+        try {
+          await task;
+        } finally {
+          if (recentWriteQueues.get(queueKey) === task) recentWriteQueues.delete(queueKey);
+        }
         return null;
       }
       case 'list_drafts': return (await own()).files.loadState(`${key()}-drafts`, []);

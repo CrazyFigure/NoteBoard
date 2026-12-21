@@ -60,6 +60,7 @@ import {
   newText,
 } from '../features/welcome/welcomeActions';
 import { useFavoritesStore } from '../features/favorites/favoritesStore';
+import { useRecentFilesStore } from '../features/recent/recentFilesStore';
 import { MissingFileDialog } from '../features/external/MissingFileDialog';
 import { ExternalChangeDialog } from '../features/external/ExternalChangeDialog';
 import { checkActiveDocumentStillExists } from '../features/external/missingFileGuard';
@@ -581,6 +582,7 @@ export function AppShell(_props: { children?: React.ReactNode }) {
                     onOpenStaging={openStagingArea}
                     onOpenSyncFolder={openSyncFolder}
                     onOpenFavorites={() => useFavoritesStore.getState().openFavoritesModal()}
+                    onOpenRecent={() => useRecentFilesStore.getState().openRecentModal()}
                     onNewMarkdown={newMarkdown}
                     onNewText={newText}
                     onNewBoard={newBoard}
