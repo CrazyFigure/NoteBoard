@@ -23,7 +23,6 @@ import {
   applyTheme,
   applyTypography,
   startSystemThemeListener,
-  stopSystemThemeListener,
 } from '../core/theme/applyTheme';
 import { useFontPackStore } from './fontPackStore';
 import { useLayoutStore } from './layoutStore';
@@ -70,7 +69,7 @@ export const DEFAULT_SETTINGS: Settings = {
   revision: 0,
   appearance: {
     themeMode: 'system',
-    // 仅为兼容旧配置保留；跟随系统固定为晨光 / 墨夜（见 core/theme/applyTheme.ts）
+    // 跟随系统与定时切换共用浅色、深色选择。
     systemLightTheme: 'chen-guang',
     systemDarkTheme: 'mo-ye',
   },
@@ -217,6 +216,7 @@ interface SettingsStore {
   init: () => Promise<void>;
 
   // ── 主题 ──
+  setAppearance: (appearance: Settings['appearance']) => Promise<void>;
   setThemeMode: (mode: ThemeMode) => Promise<void>;
 
   // ── 排版 ──
@@ -258,8 +258,14 @@ export function migrateSettings(input: Settings): { settings: Settings; migrated
 // ── 辅助：解析主题并应用 ──
 
 function resolveAndApply(s: Settings): ThemeId {
-  const resolved = resolveTheme(s.appearance.themeMode);
-  applyTheme(resolved);
+  const refresh = () => {
+    const id = resolveTheme(s.appearance.themeMode, s.appearance);
+    applyTheme(id, s.appearance);
+    return id;
+  };
+  const resolved = refresh();
+  // 初始化、本地保存及跨窗口广播共用同一个监听入口。
+  startSystemThemeListener(s.appearance, () => useSettingsStore.setState({ resolvedTheme: refresh() }));
   applyTypography(s.typography);
   return resolved;
 }
@@ -299,12 +305,6 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
         useLayoutStore.getState().setExplorerVisible(false);
       }
 
-      // 系统主题跟随监听
-      startSystemThemeListener(
-        () => get().settings.appearance.themeMode === 'system',
-        (newResolved) => set({ resolvedTheme: newResolved }),
-      );
-
       // 跨窗口同步：监听 nb://settings-changed
       onSettingsChanged((remote) => {
         const current = get().settings.revision;
@@ -322,32 +322,22 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
   },
 
   setThemeMode: async (mode) => {
-    const current = get().settings;
-    const updated: Settings = {
-      ...current,
-      appearance: { ...current.appearance, themeMode: mode },
-    };
-    // 乐观更新
-    const resolved = resolveAndApply(updated);
-    set({ settings: updated, resolvedTheme: resolved });
-
-    // 重启系统监听（因为 isSystem 回调可能变了）
-    stopSystemThemeListener();
-    if (mode === 'system') {
-      startSystemThemeListener(
-        () => get().settings.appearance.themeMode === 'system',
-        (newResolved) => set({ resolvedTheme: newResolved }),
-      );
-    }
-
-    // 落盘 + 广播
     try {
-      await ipc.saveSettings(updated);
-    } catch (e) {
-      console.error('保存设置失败:', e);
+      await get().setAppearance({ ...get().settings.appearance, themeMode: mode });
+    } catch {
+      const { showToast } = await import('./toastStore');
+      showToast('保存主题失败', 'error');
     }
   },
 
+  setAppearance: async (appearance) => {
+    const updated = { ...get().settings, appearance };
+    // 保存失败时保留原外观；广播如果已先到达，避免重复应用或覆盖新版本。
+    const revision = await ipc.saveSettings(updated);
+    if (get().settings.revision >= revision) return;
+    const saved = { ...get().settings, appearance, revision };
+    set({ settings: saved, resolvedTheme: resolveAndApply(saved) });
+  },
 
   setTypography: async (patch) => {
     const current = get().settings;
@@ -453,7 +443,11 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     const prevAutoClose = Boolean(get().settings.layout?.autoCloseExplorer);
     // 跨窗口收到的旧设置也按同一规则清理，不回写以免触发循环广播。
     const { settings } = migrateSettings(remote);
-    const resolved = resolveAndApply(settings);
+    // 文件、编辑器等无关设置的广播无需重新解码背景或查询系统色。
+    const prev = get();
+    const changed = JSON.stringify(settings.appearance) !== JSON.stringify(prev.settings.appearance);
+    const resolved = changed ? resolveAndApply(settings) : prev.resolvedTheme;
+    if (!changed) applyTypography(settings.typography);
     set({ settings, resolvedTheme: resolved });
     // 其它窗口新开启“左侧栏自动关闭”时同步收起当前窗口左侧栏
     if (!prevAutoClose && settings.layout?.autoCloseExplorer) {

@@ -11,7 +11,9 @@ export type ViewMode = 'visual' | 'source';
 export type Encoding = 'utf8' | 'utf8-bom' | 'gbk';
 export type Eol = 'crlf' | 'lf';
 export type ThemeId = 'chen-guang' | 'hu-po' | 'mo-ye';
-export type ThemeMode = ThemeId | 'system';
+// 保留三种基础样式，预设只覆盖语义色。
+export type PaletteId = ThemeId | 'paper' | 'bamboo' | 'dusk' | 'ocean' | 'black';
+export type ThemeMode = PaletteId | 'system' | 'schedule';
 // 编辑区宽度：预设档位或自定义百分比字符串（如 '75%'）
 export type ContentWidth = 'narrow' | 'standard' | 'wide' | 'full' | (string & {});
 
@@ -314,9 +316,34 @@ export interface Settings {
 
 export interface AppearanceSettings {
   themeMode: ThemeMode;
-  // 以下两项仅为兼容旧配置保留，不再读取：跟随系统固定浅色晨光、深色墨夜
-  systemLightTheme: ThemeId;
-  systemDarkTheme: ThemeId;
+  systemLightTheme: PaletteId;
+  systemDarkTheme: PaletteId;
+  personalization?: Personalization;
+}
+
+/** 图片只持久化资源标识和小型配色样本，原图不进入设置或同步正文。 */
+export interface Paper {
+  kind: 'plain' | 'lines' | 'grid' | 'dots' | 'fiber' | 'image';
+  scope?: 'editor' | 'workspace';
+  strength?: 'subtle' | 'normal' | 'strong';
+  image?: string;
+  imageColor?: string;
+}
+
+export interface Palette {
+  id: PaletteId;
+  name: string;
+  bg: string;
+  text: string;
+  accent: string;
+  sidebar: string;
+}
+
+export interface Personalization {
+  lightAt?: string;
+  darkAt?: string;
+  accent?: 'theme' | 'system' | 'image';
+  paper?: Paper;
 }
 
 export interface TypographySettings {

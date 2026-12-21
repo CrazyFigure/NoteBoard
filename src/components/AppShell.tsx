@@ -463,6 +463,7 @@ export function AppShell(_props: { children?: React.ReactNode }) {
       {/* 主区域 */}
       <div
         key="app-main"
+        className="nb-paper-workspace"
         style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}
       >
         {/* 历史记录查看界面（覆盖编辑区与侧栏，编辑器保持挂载） */}
@@ -504,7 +505,7 @@ export function AppShell(_props: { children?: React.ReactNode }) {
                   explorerWidthRef.current = size.inPixels;
                 }}
                 style={{
-                  background: 'var(--explorer-bg)',
+                  background: 'var(--nb-side-bg, var(--explorer-bg))',
                   borderRight: '1px solid var(--explorer-border)',
                   overflow: 'hidden',
                 }}
@@ -522,6 +523,7 @@ export function AppShell(_props: { children?: React.ReactNode }) {
             minSize="30%"
           >
             <div
+              className="nb-paper-panel"
               onFocusCapture={() => {
                 checkActiveDocumentStillExists().catch(() => {});
               }}
@@ -631,7 +633,7 @@ export function AppShell(_props: { children?: React.ReactNode }) {
                   outlineWidthRef.current = size.inPixels;
                 }}
                 style={{
-                  background: 'var(--outline-bg)',
+                  background: 'var(--nb-side-bg, var(--outline-bg))',
                   borderLeft: '1px solid var(--editor-border)',
                   overflow: 'hidden',
                 }}

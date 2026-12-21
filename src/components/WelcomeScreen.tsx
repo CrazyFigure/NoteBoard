@@ -197,7 +197,7 @@ export function WelcomeScreen({
         justifyContent: 'center',
         padding: compact ? '20px 14px' : '32px 24px',
         boxSizing: 'border-box',
-        background: 'var(--editor-bg)',
+        background: 'var(--nb-home-bg, var(--editor-bg))',
         color: 'var(--editor-text)',
         fontFamily: 'var(--content-font-family)',
         overflowY: 'auto',

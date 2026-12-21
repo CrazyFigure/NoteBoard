@@ -13,6 +13,7 @@ export type ExcalidrawTheme = 'light' | 'dark';
  */
 export function mapTheme(noteboardTheme: string): ExcalidrawTheme {
   switch (noteboardTheme) {
+    case 'mo-ye':
     case 'midnight':
       return 'dark';
     case 'dawn':
@@ -30,6 +31,7 @@ export function applyBoardCSSVars(noteboardTheme: string): void {
   const root = document.documentElement;
 
   switch (noteboardTheme) {
+    case 'mo-ye':
     case 'midnight':
       // 暗色主题
       root.style.setProperty('--board-bg', '#1e1e1e');

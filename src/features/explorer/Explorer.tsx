@@ -141,7 +141,7 @@ export function Explorer() {
     height: '100%',
     display: 'flex',
     flexDirection: 'column',
-    background: 'var(--explorer-bg)',
+    background: 'var(--nb-side-bg, var(--explorer-bg))',
     fontFamily: 'var(--explorer-font-family, var(--ui-font-family))',
     overflow: 'hidden',
   };

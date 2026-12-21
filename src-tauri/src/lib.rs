@@ -223,6 +223,11 @@ pub fn run() {
             clipboard::clipboard_write_files,
             // settings
             settings::commands::load_settings,
+            settings::appearance::system_accent,
+            settings::appearance::download_wallpaper,
+            settings::appearance::save_wallpaper,
+            settings::appearance::read_wallpaper,
+            settings::appearance::remove_wallpaper,
             settings::commands::save_settings,
             // staging
             staging::commands::get_default_staging_directory,

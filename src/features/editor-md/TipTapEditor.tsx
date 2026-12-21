@@ -1032,7 +1032,7 @@ export function TipTapEditor({ docKey, onEditorReady }: TipTapEditorProps) {
         style={{
           height: '100%',
           overflow: 'hidden',
-          background: 'var(--editor-bg)',
+          background: 'var(--nb-writing-bg, var(--editor-bg))',
           display: viewMode === 'source' ? 'flex' : 'none',
           flexDirection: 'column',
           justifyContent: 'center',

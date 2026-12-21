@@ -105,6 +105,7 @@ export function MobileShell() {
   }, []);
 
   // 系统栏颜色跟随主题：取顶栏实际背景色（统一换算为 #RRGGBB 供原生解析）
+  const appearance = useSettingsStore((s) => s.settings.appearance);
   const resolvedTheme = useSettingsStore((s) => s.resolvedTheme);
   useEffect(() => {
     if (!IS_NATIVE_MOBILE) return;
@@ -119,7 +120,7 @@ export function MobileShell() {
       void ipc.setSystemBarStyle(hex, dark).catch(() => {});
     });
     return () => cancelAnimationFrame(frame);
-  }, [resolvedTheme, page]);
+  }, [resolvedTheme, appearance, page]);
 
   // 打开文档（文件列表、链接、外部传入等任何来源）后进入编辑页。活动文档关闭后回到首页。
   const previousActiveKeyRef = useRef<string | null>(activeKey);

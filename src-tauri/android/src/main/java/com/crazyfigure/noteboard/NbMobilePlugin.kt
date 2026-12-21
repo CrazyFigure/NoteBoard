@@ -163,6 +163,19 @@ class NbMobilePlugin(private val activity: Activity) : Plugin(activity) {
       ContextCompat.checkSelfPermission(activity, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
     }
 
+  /** Android 12 起直接读取系统动态调色板，无需壁纸访问权限。 */
+  @Command
+  fun systemAccent(invoke: Invoke) {
+    val result = JSObject()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      runCatching {
+        val color = activity.getColor(android.R.color.system_accent1_500)
+        result.put("accent", String.format(Locale.ROOT, "#%06x", color and 0xffffff))
+      }
+    }
+    invoke.resolve(result)
+  }
+
   @Command
   fun getStorageInfo(invoke: Invoke) {
     val result = JSObject()

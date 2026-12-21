@@ -788,6 +788,29 @@ input[type="checkbox"]:not(.nb-raw-checkbox):focus-visible {
   --switch-icon-bg: #26262b;
 }
 
+/* 快捷主题菜单在设置页懒加载之前也要能滚动并提供按压反馈。 */
+.nb-theme-shortcut { flex-shrink: 0; }
+.nb-theme-shortcut:active { transform: scale(.97); }
+
+/* 背景只挂在共享容器。菜单、浮层、独立画布和打印保留实色。 */
+@media screen {
+  :root[data-paper] .nb-paper-stack {
+    --nb-writing-bg: transparent;
+  }
+  :root[data-paper="editor"] .nb-paper-stack,
+  :root[data-paper="workspace"] :is(.nb-paper-workspace, .nb-m-shell) {
+    background: var(--nb-paper);
+    background-color: var(--editor-bg);
+  }
+  :root[data-paper="workspace"] .nb-paper-workspace {
+    --nb-home-bg: transparent;
+    --nb-side-bg: transparent;
+  }
+  :root[data-paper="workspace"] :is(.nb-paper-panel, .nb-m-editor-page) {
+    background: transparent !important;
+  }
+}
+
 /* 各端文字编辑区的正文与空白统一使用 I 形鼠标指针；仅通过继承生效，保留链接、按钮及拖拽控件的专用样式。 */
 .nb-text-editor-surface {
   cursor: text;
@@ -3922,7 +3945,7 @@ button:not(:disabled) {
   border-radius: var(--radius-md, 6px);
   border: 1px solid transparent;
   background: var(--accent-strong);
-  color: #ffffff;
+  color: var(--nb-on-accent, #ffffff);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
@@ -4105,7 +4128,7 @@ button:not(:disabled) {
  * 再叠一道 1px 顶部内高光，模拟光从上方照射的立体感，黑底上边界更清楚 */
 :root[data-theme="mo-ye"] .nb-btn-secondary,
 :root[data-theme="mo-ye"] .nb-btn-card {
-  background: #1e1e22;
+  background: var(--nb-dark-control, #1e1e22);
   border-color: var(--control-border);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .05), var(--shadow-sm);
 }

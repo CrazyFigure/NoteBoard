@@ -30,6 +30,7 @@ export function EditorStack({
   if (tabs.length === 0) return null;
   return (
     <div
+      className="nb-paper-stack"
       style={{
         flex: 1,
         position: 'relative',

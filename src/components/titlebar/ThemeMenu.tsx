@@ -1,5 +1,5 @@
 // NoteBoard 顶部标题栏快捷主题切换菜单组件
-// 支持快速在「跟随系统 / 晨光 / 琥珀 / 墨夜」之间切换，附带实时色块预览与选中指示
+// 复用外观页的配色列表和明暗配对，避免新增主题后两处菜单不一致。
 
 import { useState, useRef, useEffect } from 'react';
 import { Palette, Check, Sparkles } from 'lucide-react';
@@ -8,46 +8,7 @@ import { on, off } from '../../core/emitter';
 import { useLayoutStore } from '../../stores/layoutStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import type { ThemeMode } from '../../core/ipc/types';
-
-// 主题快捷选项定义
-interface ThemeOption {
-  id: ThemeMode;
-  label: string;
-  desc: string;
-  previewBg: string;
-  previewAccent: string;
-}
-
-const THEME_OPTIONS: ThemeOption[] = [
-  {
-    id: 'system',
-    label: '跟随系统',
-    desc: '自动跟随系统明暗设置',
-    previewBg: 'linear-gradient(135deg, #ffffff 50%, #111113 50%)',
-    previewAccent: '#8b5cf6',
-  },
-  {
-    id: 'chen-guang',
-    label: '晨光',
-    desc: '清新明亮 · 晨曦蓝调',
-    previewBg: '#ffffff',
-    previewAccent: '#3b82f6',
-  },
-  {
-    id: 'hu-po',
-    label: '琥珀',
-    desc: '温暖纸质 · 琥珀赤陶',
-    previewBg: '#FAF9F5',
-    previewAccent: '#D97757',
-  },
-  {
-    id: 'mo-ye',
-    label: '墨夜',
-    desc: '墨色沉静 · 纯黑护眼',
-    previewBg: '#111113',
-    previewAccent: '#60a5fa',
-  },
-];
+import { paired, PRESETS } from '../../core/theme/palette';
 
 export function ThemeMenu() {
   const [isOpen, setIsOpen] = useState(false);
@@ -56,6 +17,16 @@ export function ThemeMenu() {
 
   const { settings, setThemeMode } = useSettingsStore();
   const currentMode = settings.appearance.themeMode;
+
+  const a = settings.appearance;
+  const split = isOpen ? `linear-gradient(135deg, ${paired(a, false).bg} 50%, ${paired(a, true).bg} 50%)` : '';
+  const options = isOpen
+    ? [
+        { id: 'system' as const, name: '跟随系统', bg: split, accent: '#8877ee' },
+        { id: 'schedule' as const, name: '定时切换', bg: split, accent: '#c98643' },
+        ...PRESETS,
+      ]
+    : [];
 
   // 点击外部、收到全局标题栏关闭事件或按 Esc 键自动关闭浮层
   useEffect(() => {
@@ -162,6 +133,8 @@ export function ThemeMenu() {
             top: 38,
             right: 0,
             width: 190,
+            maxHeight: 'calc(100vh - 72px)',
+            overflowY: 'auto',
             background: 'var(--editor-surface)',
             border: '1px solid var(--editor-border)',
             borderRadius: 'var(--radius-md)',
@@ -196,11 +169,12 @@ export function ThemeMenu() {
           </div>
 
           {/* 主题列表选项 */}
-          {THEME_OPTIONS.map((opt) => {
+          {options.map((opt) => {
             const isSelected = currentMode === opt.id;
 
             return (
               <button
+                className="nb-theme-shortcut"
                 key={opt.id}
                 type="button"
                 onClick={() => handleSelectTheme(opt.id)}
@@ -237,13 +211,13 @@ export function ThemeMenu() {
                       width: 14,
                       height: 14,
                       borderRadius: '50%',
-                      background: opt.previewBg,
+                      background: opt.bg,
                       border: '1px solid var(--editor-border)',
-                      boxShadow: `0 0 0 1.5px ${opt.previewAccent}40`,
+                      boxShadow: `0 0 0 1.5px ${opt.accent}40`,
                       flexShrink: 0,
                     }}
                   />
-                  <span style={{ fontWeight: isSelected ? 600 : 400 }}>{opt.label}</span>
+                  <span style={{ overflowWrap: 'anywhere', fontWeight: isSelected ? 600 : 400 }}>{opt.name}</span>
                 </div>
 
                 {/* 右侧：选中指示 */}
@@ -251,6 +225,10 @@ export function ThemeMenu() {
               </button>
             );
           })}
+          <button type="button" className="nb-btn-secondary nb-theme-shortcut" onClick={() => {
+            setIsOpen(false);
+            useLayoutStore.setState({ settingsTarget: 'appearance', settingsModalVisible: true });
+          }}>管理外观</button>
         </div>
       )}
     </div>

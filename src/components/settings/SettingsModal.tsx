@@ -3,10 +3,10 @@
 // 页名与搜索索引见 settingsSearchIndex.ts；详见 docs/06-主题与设计规范.md 及 docs/07-UI布局与交互规范.md
 
 import { useState, useEffect, useRef } from 'react';
-import { X, Palette, Type, Keyboard, Info, Check, FileText, FileCode, Folder, LayoutTemplate, RefreshCw, ExternalLink, Save, Cloud, ChevronRight, Monitor, History, PanelTop, PanelLeft, UserRound, Users, Globe, RotateCcw, Search, RotateCw, Home, FoldHorizontal, Table as TableIcon, type LucideIcon } from 'lucide-react';
+import { X, Palette, Type, Keyboard, Info, FileText, FileCode, Folder, LayoutTemplate, RefreshCw, ExternalLink, Save, Cloud, ChevronRight, Monitor, History, PanelTop, PanelLeft, UserRound, Users, Globe, RotateCcw, Search, RotateCw, Home, FoldHorizontal, Table as TableIcon, type LucideIcon } from 'lucide-react';
 import { AUTO_SAVE_DELAY_MAX_MS, AUTO_SAVE_DELAY_MIN_MS, DEFAULT_SETTINGS, clampAutoSaveDelayMs, useSettingsStore, useTitleBarButtons } from '../../stores/settingsStore';
 import { ConfirmDialog } from '../../features/sync/SyncControls';
-import { THEMES } from '../../core/theme/themes';
+import { AppearancePanel } from './AppearancePanel';
 import { contentWidthToPercent, CONTENT_WIDTH_PERCENT_MAP } from '../../core/theme/applyTheme';
 import { FontSelect } from './FontSelect';
 import * as ipc from '../../core/ipc/commands';
@@ -83,11 +83,11 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     // 一次性定位优先于搜索结果
     setSearchQuery('');
     // 本地文件搜索面板的「前往设置」定位到通用页
-    setActiveTab(settingsTarget === 'history' ? 'history' : settingsTarget === 'localSearch' ? 'general' : 'plugins');
+    setActiveTab(settingsTarget === 'appearance' ? 'appearance' : settingsTarget === 'history' ? 'history' : settingsTarget === 'localSearch' ? 'general' : 'plugins');
   }, [isOpen, settingsTarget]);
   // 关闭后清除一次性定位，普通设置入口沿用上次查看的栏目。
   useEffect(() => { if (!isOpen && settingsTarget) useLayoutStore.setState({settingsTarget:null}); }, [isOpen, settingsTarget]);
-  const { settings, resolvedTheme, setThemeMode, setTypography, setEditor, setFile, setLayout, setSystem } = useSettingsStore();
+  const { settings, setTypography, setEditor, setFile, setLayout, setSystem } = useSettingsStore();
   const titleBarButtons = useTitleBarButtons();
   const disabledNavigation = settings.layout.disabledNavigationShortcuts ?? [];
 
@@ -203,7 +203,6 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     />
   );
 
-  const currentThemeMode = settings.appearance.themeMode;
 
   return (
     <div
@@ -359,59 +358,10 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
             {/* 0. 设置搜索结果：有查询内容时替代当前栏目 */}
             {searching && <SettingsSearchResults results={searchResults} onSelect={jumpToSetting} />}
 
-            {/* 1. 外观：主题配色与标题栏按钮，主题卡片继续展示配色说明。 */}
+            {/* 1. 外观：主题配色与标题栏按钮，修改配色时展示临时预览。 */}
             {shownTab === 'appearance' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-                <div>
-                  <h3 style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>主题配色方案</h3>
-                </div>
-
-                <div data-setting-id="theme" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 16 }}>
-                  {/* 晨光 */}
-                  <ThemeCard
-                    title="晨光"
-                    desc="清新明亮 · 晨曦蓝调"
-                    bg="#ffffff"
-                    accent="#3b82f6"
-                    codeBg="#f8fafc"
-                    codeColor="#1d4ed8"
-                    selected={currentThemeMode === 'chen-guang'}
-                    onClick={() => setThemeMode('chen-guang')}
-                  />
-                  {/* 琥珀 */}
-                  <ThemeCard
-                    title="琥珀"
-                    desc="温暖纸质 · 琥珀赤陶"
-                    bg="#FAF9F5"
-                    accent="#D97757"
-                    codeBg="#EFEEE9"
-                    codeColor="#C2410C"
-                    selected={currentThemeMode === 'hu-po'}
-                    onClick={() => setThemeMode('hu-po')}
-                  />
-                  {/* 墨夜 */}
-                  <ThemeCard
-                    title="墨夜"
-                    desc="墨色沉静 · 纯黑护眼"
-                    bg="#111113"
-                    accent="#60a5fa"
-                    codeBg="#19191c"
-                    codeColor="#a5c8fc"
-                    selected={currentThemeMode === 'mo-ye'}
-                    onClick={() => setThemeMode('mo-ye')}
-                  />
-                  {/* 跟随系统 */}
-                  <ThemeCard
-                    title="跟随系统"
-                    desc={`当前生效: ${THEMES[resolvedTheme]?.displayName ?? resolvedTheme}`}
-                    bg="linear-gradient(135deg, #ffffff 50%, #111113 50%)"
-                    accent="#8b5cf6"
-                    codeBg="#f1f5f9"
-                    codeColor="#475569"
-                    selected={currentThemeMode === 'system'}
-                    onClick={() => setThemeMode('system')}
-                  />
-                </div>
+                <AppearancePanel />
 
                 {/* 标题栏按钮：可选入口是否展示（移动端没有标题栏，不展示） */}
                 {!IS_MOBILE_UI && (
@@ -2055,81 +2005,6 @@ function SettingsSearchResults({ results, onSelect }: { results: SettingsSearchE
           </button>
         ))
       )}
-    </div>
-  );
-}
-
-function ThemeCard({
-  title,
-  desc,
-  bg,
-  accent,
-  codeBg,
-  codeColor,
-  selected,
-  onClick,
-}: {
-  title: string;
-  desc: string;
-  bg: string;
-  accent: string;
-  codeBg: string;
-  codeColor: string;
-  selected: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <div
-      onClick={onClick}
-      style={{
-        padding: '14px 16px',
-        borderRadius: 'var(--radius-md)',
-        border: selected ? '2px solid var(--accent-strong)' : '1px solid var(--editor-border)',
-        background: 'var(--editor-surface)',
-        cursor: 'pointer',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 10,
-        boxShadow: selected ? 'var(--shadow-sm)' : 'none',
-        transition: 'all var(--transition-fast)',
-      }}
-      onMouseEnter={(e) => {
-        e.currentTarget.style.borderColor = selected ? 'var(--accent-strong)' : 'var(--editor-border-focus)';
-        e.currentTarget.style.transform = 'translateY(-2px)';
-        e.currentTarget.style.boxShadow = 'var(--shadow-md)';
-      }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.borderColor = selected ? 'var(--accent-strong)' : 'var(--editor-border)';
-        e.currentTarget.style.transform = 'translateY(0)';
-        e.currentTarget.style.boxShadow = selected ? 'var(--shadow-sm)' : 'none';
-      }}
-      onMouseDown={(e) => {
-        e.currentTarget.style.transform = 'translateY(0) scale(0.98)';
-        e.currentTarget.style.boxShadow = 'var(--shadow-sm)';
-      }}
-      onMouseUp={(e) => {
-        e.currentTarget.style.transform = 'translateY(-2px)';
-        e.currentTarget.style.boxShadow = 'var(--shadow-md)';
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <span style={{ fontWeight: 600, fontSize: 13 }}>{title}</span>
-        {selected && <Check size={14} color="var(--accent-strong)" />}
-      </div>
-      <span style={{ fontSize: 11, color: 'var(--editor-text-muted)' }}>{desc}</span>
-      <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4 }}>
-        <Tooltip content="背景色" side="top" sideOffset={4}>
-          <div style={{ width: 22, height: 22, borderRadius: '50%', background: bg, border: '1px solid var(--editor-border)', cursor: 'default' }} />
-        </Tooltip>
-        <Tooltip content="强调色" side="top" sideOffset={4}>
-          <div style={{ width: 22, height: 22, borderRadius: '50%', background: accent, border: '1px solid transparent', cursor: 'default' }} />
-        </Tooltip>
-        <Tooltip content="代码块色" side="top" sideOffset={4}>
-          <div style={{ width: 22, height: 22, borderRadius: '50%', background: codeBg, border: '1px solid var(--editor-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: codeColor, fontSize: 9, fontWeight: 'bold', cursor: 'default' }}>
-            &lt;&gt;
-          </div>
-        </Tooltip>
-      </div>
     </div>
   );
 }

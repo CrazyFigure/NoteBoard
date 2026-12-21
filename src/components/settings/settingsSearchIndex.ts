@@ -84,7 +84,7 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { id: 'htmlOpenMode', tab: 'general', section: 'HTML 链接', label: 'HTML 链接打开方式', keywords: ['浏览器', '网页', 'html'], available: DESKTOP_ONLY },
 
   // 外观
-  { id: 'theme', tab: 'appearance', section: '主题配色方案', label: '主题配色', keywords: ['主题', '晨光', '琥珀', '墨夜', '跟随系统', '深色', '暗色', '夜间', '浅色', '颜色'] },
+  { id: 'theme', tab: 'appearance', section: '主题配色方案', label: '主题配色', keywords: ['主题', '晨光', '琥珀', '墨夜', '跟随系统', '深色', '暗色', '夜间', '浅色', '颜色', '羊皮纸', '青竹', '暮光', '深海', '纯黑', '定时切换', '预设主题', '强调色', '动态颜色', '背景图片', '网络图片', '纸张', '壁纸', '点阵', '方格', '取色'] },
   { id: 'titleBarButtons', tab: 'appearance', section: '标题栏按钮', label: '标题栏按钮', keywords: ['回到主界面', '检查更新按钮', '切换主题', '极窄模式', '隐藏按钮'], available: NOT_MOBILE },
 
   // 排版与字体

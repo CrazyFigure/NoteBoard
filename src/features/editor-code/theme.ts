@@ -11,7 +11,7 @@ export const nbEditorTheme: Extension = EditorView.theme(
   {
     // 编辑器根（显式配置 caretColor 保证原生光标跟随主题）
     '&': {
-      backgroundColor: 'var(--editor-bg)',
+      backgroundColor: 'var(--nb-writing-bg, var(--editor-bg))',
       color: 'var(--editor-text)',
       height: '100%',
       fontFamily: 'var(--mono-font-family)',

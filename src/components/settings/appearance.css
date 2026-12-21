@@ -1,0 +1,311 @@
+/* 设置页沿用全局控件尺寸与语义色，预览内部才使用临时颜色。 */
+.nb-ap,
+.nb-ap fieldset,
+.nb-ap-box {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 14px;
+  border: 0;
+}
+.nb-ap {
+  /* 预览内部会重新定义正文底色，外层遮挡仍使用设置页原色。 */
+  --nb-ap-backdrop: var(--editor-bg);
+}
+.nb-ap h3 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.nb-ap-row,
+.nb-ap-group,
+.nb-ap-actions,
+.nb-ap label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.nb-ap-row {
+  justify-content: space-between;
+}
+.nb-ap :is(select, input[type='url'], input[type='time'], textarea) {
+  border: 1px solid var(--control-border, var(--editor-border));
+  border-radius: 7px;
+  padding: 5px 9px;
+  background: var(--editor-surface);
+  color: inherit;
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+}
+.nb-ap textarea {
+  display: block;
+  width: 100%;
+  min-height: 68px;
+  resize: vertical;
+  margin: 8px 0;
+  user-select: text;
+}
+.nb-ap select,
+.nb-ap summary {
+  cursor: pointer;
+}
+.nb-ap select:hover,
+.nb-ap select:active {
+  border-color: var(--accent-strong);
+}
+.nb-ap small {
+  color: var(--editor-text-secondary);
+  font-size: 12px;
+}
+.nb-ap em {
+  font-style: normal;
+  color: var(--error-500);
+  font-size: 12px;
+}
+.nb-ap-box {
+  background: var(--editor-surface);
+  border: 1px solid var(--editor-border);
+  border-radius: 10px;
+  padding: 14px;
+  gap: 12px;
+}
+.nb-ap-preview {
+  /* 只填充吸顶时的 12px 留白，阴影不能超过标题与预览之间的 14px 间距。 */
+  position: sticky;
+  top: -12px;
+  z-index: 1;
+  box-shadow:
+    0 -12px var(--nb-ap-backdrop),
+    0 6px var(--nb-ap-backdrop);
+  display: grid;
+  grid-template-columns: 24% 1fr;
+  border-radius: 11px;
+  overflow: hidden;
+  border: 1px solid var(--editor-border);
+  line-height: 1.55;
+  font-size: 12px;
+  min-height: 126px;
+}
+.nb-ap-preview > div,
+.nb-ap-preview article {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 7px;
+  padding: 12px 18px;
+  min-width: 0;
+}
+.nb-ap-preview > div {
+  border-right: 1px solid #8882;
+  padding: 12px;
+  gap: 5px;
+}
+.nb-ap-preview > div > * {
+  padding: 2px 8px;
+  border-radius: 5px;
+}
+.nb-ap-preview strong {
+  font-size: 17px;
+  letter-spacing: 0.04em;
+}
+.nb-ap-preview article span {
+  padding-left: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.nb-ap-modes,
+.nb-ap-grid,
+.nb-ap-pair,
+.nb-ap-kinds {
+  display: grid;
+  gap: 9px;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+.nb-ap-modes {
+  grid-template-columns: repeat(3, 1fr);
+  border-radius: 9px;
+  padding: 3px;
+  gap: 3px;
+  background: var(--toolbar-hover);
+}
+.nb-ap-pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.nb-ap :is(.nb-ap-modes, .nb-ap-grid, .nb-ap-pair, .nb-ap-kinds) button,
+.nb-ap-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--editor-border);
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+.nb-ap .nb-ap-modes button {
+  border: 0;
+  color: var(--editor-text-secondary);
+}
+.nb-ap-link {
+  color: var(--accent-strong);
+  border: none;
+  padding: 3px 5px;
+  font-size: 12px;
+}
+.nb-ap :is(.nb-ap-link, [aria-pressed]):hover {
+  background-color: var(--toolbar-hover);
+  border-color: var(--accent-strong);
+}
+.nb-ap .nb-ap-modes button:is(:hover, [aria-pressed='true']) {
+  background: var(--editor-bg);
+  color: var(--editor-text);
+  box-shadow: var(--shadow-sm);
+}
+.nb-ap .nb-ap-pair [aria-pressed='true'] {
+  border-color: var(--accent-strong);
+  box-shadow: inset 0 0 0 1px var(--accent-strong);
+  color: var(--accent-strong);
+}
+/* 色块与纸张使用相同尺寸，选中标记固定在角落，避免名称随选择跳动。 */
+.nb-ap :is(.nb-ap-grid, .nb-ap-kinds) button {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 10px;
+  flex-direction: column;
+}
+.nb-ap :is(.nb-ap-grid, .nb-ap-kinds) button[aria-pressed='false']:hover {
+  outline: 1px solid var(--accent-strong);
+  outline-offset: 1px;
+}
+.nb-ap :is(.nb-ap-grid, .nb-ap-kinds) button[aria-pressed='true'] {
+  border-color: var(--accent-strong);
+  box-shadow: inset 0 0 0 1px var(--accent-strong);
+}
+.nb-ap :is(.nb-ap-grid, .nb-ap-kinds) .lucide-check {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  stroke-width: 3;
+}
+/* 名称和字样共用左边线，窄屏时缩小示例，给选中标记留白。 */
+.nb-ap .nb-ap-grid button {
+  align-items: flex-start;
+  padding-inline: 15%;
+  gap: 7px;
+  line-height: 1.15;
+  font-weight: 400;
+  border-radius: 12px;
+  container-type: inline-size;
+}
+.nb-ap-sample {
+  font-size: 26px;
+  font-size: clamp(19px, 54cqi, 30px);
+  font-weight: 600;
+  letter-spacing: -0.055em;
+  line-height: 1;
+}
+.nb-ap .nb-ap-grid button[aria-pressed='true'] {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+  border-color: transparent;
+  box-shadow: none;
+}
+.nb-ap .nb-ap-grid .lucide-check {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2.5;
+}
+/* 用缩小的静态纹理示意各类纸张，避免打开设置时加载用户图片。 */
+.nb-ap .nb-ap-kinds button {
+  --ink: color-mix(in srgb, currentColor 14%, transparent);
+  --line: transparent calc(100% - 1px), var(--ink) 0;
+  background-color: var(--editor-surface);
+  background-size: 12px 12px;
+}
+.nb-ap .nb-ap-kinds [data-kind='lines'] {
+  background-image: linear-gradient(var(--line));
+}
+.nb-ap .nb-ap-kinds [data-kind='grid'] {
+  background-image: linear-gradient(var(--line)), linear-gradient(90deg, var(--line));
+}
+.nb-ap .nb-ap-kinds [data-kind='dots'] {
+  background-image: radial-gradient(circle, var(--ink) 1px, transparent 1.5px);
+  background-size: 9px 9px;
+}
+.nb-ap .nb-ap-kinds [data-kind='fiber'] {
+  background-image: repeating-linear-gradient(28deg, transparent 0 3px, var(--ink) 4px, transparent 5px);
+  background-size: auto;
+}
+.nb-ap button:active {
+  transform: scale(0.97);
+}
+.nb-ap :is(button, select, input, textarea, summary) {
+  scroll-margin-block: 150px 78px;
+}
+@media (max-height: 560px) {
+  .nb-ap-preview {
+    position: static;
+    box-shadow: none;
+  }
+}
+.nb-ap button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.nb-ap-actions {
+  position: sticky;
+  bottom: -24px;
+  background: var(--editor-bg);
+  border-top: 1px solid var(--editor-border);
+  padding: 12px 0;
+  z-index: 2;
+  justify-content: flex-end;
+}
+@media (max-width: 760px) {
+  .nb-ap-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .nb-ap-kinds {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    justify-items: center;
+  }
+  .nb-ap .nb-ap-kinds button {
+    max-width: 84px;
+  }
+  .nb-ap .nb-ap-modes button {
+    padding: 8px 1px;
+    gap: 3px;
+    font-size: 12px;
+  }
+  .nb-ap-preview {
+    grid-template-columns: 29% 1fr;
+    top: -8px;
+    min-height: 104px;
+  }
+  .nb-ap-preview article,
+  .nb-ap-preview > div {
+    padding: 8px;
+  }
+  .nb-ap-preview > div > * {
+    padding: 3px;
+  }
+  .nb-ap-preview strong {
+    font-size: 15px;
+  }
+  .nb-ap-actions {
+    bottom: calc(-24px - var(--nb-m-safe-bottom, 0px));
+    padding-bottom: calc(12px + var(--nb-m-safe-bottom, 0px));
+  }
+}

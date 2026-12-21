@@ -1,4 +1,4 @@
-// 「跟随系统」主题映射：浅色固定晨光、深色固定墨夜，不受旧配置中 systemLightTheme / systemDarkTheme 影响
+// 无个性化配置时使用旧版默认配对，手动主题不受系统偏好影响。
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveTheme, SYSTEM_DARK_THEME, SYSTEM_LIGHT_THEME } from '../../src/core/theme/applyTheme';

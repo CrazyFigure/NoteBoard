@@ -536,7 +536,7 @@ export function CodeEditor({ docKey }: CodeEditorProps) {
         width: '100%',
         height: '100%',
         overflow: 'hidden',
-        background: 'var(--editor-bg)',
+        background: 'var(--nb-writing-bg, var(--editor-bg))',
         display: 'flex',
         justifyContent: 'center',
       }}

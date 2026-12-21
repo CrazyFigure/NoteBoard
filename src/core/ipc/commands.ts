@@ -4,7 +4,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import type { DialogFilter } from '@tauri-apps/plugin-dialog';
-import { IS_WEB } from '../platform';
+import { IS_WEB, TARGET_PLATFORM } from '../platform';
 import type {
   DocumentPayload,
   FileTreeNode,
@@ -734,4 +734,40 @@ export function localSearchDrives(): Promise<LocalSearchDrive[]> {
 /** 网页端：管理员开启或关闭整个实例的全局搜索，返回生效后的状态 */
 export function setWebSearchEnabled(enabled: boolean): Promise<boolean> {
   return invoke<boolean>('local_search_web_set_enabled', { enabled });
+}
+
+// 主题资源独立于笔记和设置；使用二进制 IPC，避免大数组 JSON 化。
+export function systemAccent(): Promise<string | null> {
+  return IS_WEB ? Promise.resolve(null) : invoke('system_accent');
+}
+
+export async function saveWallpaper(id: string, blob: Blob) {
+  const body = new Blob([id, blob]);
+  // Android 只能用 postMessage，临时编码避免展开成庞大的 JSON 数组。
+  if (TARGET_PLATFORM === 'android') {
+    const encoded = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(',')[1]);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(body);
+    });
+    await invoke('save_wallpaper', { encoded });
+    return;
+  }
+  await invoke('save_wallpaper', new Uint8Array(await body.arrayBuffer()));
+}
+
+export async function readWallpaper(id: string) {
+  const data = await invoke<ArrayBuffer | number[]>('read_wallpaper', { id });
+  return new Blob([Array.isArray(data) ? new Uint8Array(data) : data]);
+}
+
+export function removeWallpaper(id: string) {
+  return invoke<void>('remove_wallpaper', { id });
+}
+
+/** 原生端只在用户点击导入时请求，响应不经过 JSON 字符串。 */
+export async function downloadWallpaper(url: string, headers: [string, string][]) {
+  const data = await invoke<ArrayBuffer | number[]>('download_wallpaper', { url, headers });
+  return new Blob([Array.isArray(data) ? new Uint8Array(data) : data]);
 }

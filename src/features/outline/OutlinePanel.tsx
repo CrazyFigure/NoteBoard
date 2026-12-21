@@ -189,7 +189,7 @@ export function OutlinePanel({ editor, docKey = null }: OutlinePanelProps) {
   }, []);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--outline-bg)' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--nb-side-bg, var(--outline-bg))' }}>
       {/* 大纲标题栏仅保留页签，不展示条目数量。 */}
       <div
         style={{

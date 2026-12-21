@@ -179,7 +179,7 @@ function BoardEditorInner({ docKey }: BoardEditorProps) {
   const docKeyRef = useRef(docKey);
   docKeyRef.current = docKey;
 
-  const themeMode = useSettingsStore((s) => s.settings.appearance.themeMode);
+  const themeMode = useSettingsStore((s) => s.resolvedTheme);
   const theme = mapTheme(themeMode);
   const initialMountHandledRef = useRef<boolean>(false);
   const lastCommittedSignatureRef = useRef<string>('');

@@ -77,7 +77,9 @@ pub struct LocalSearchSettings {
 pub struct AppearanceSettings {
     #[serde(default = "default_theme_mode")]
     pub theme_mode: String,
-    // 以下两项仅为兼容旧配置保留（前端不再读取）：跟随系统固定浅色晨光、深色墨夜
+    // 外观扩展仅存主题参数和本机图片标识，旧版本没有此字段时沿用原默认映射。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub personalization: Option<serde_json::Value>,
     #[serde(default = "default_light_theme")]
     pub system_light_theme: String,
     #[serde(default = "default_dark_theme")]
@@ -88,6 +90,7 @@ impl Default for AppearanceSettings {
     fn default() -> Self {
         Self {
             theme_mode: "system".to_string(),
+            personalization: None,
             system_light_theme: "chen-guang".to_string(),
             system_dark_theme: "mo-ye".to_string(),
         }

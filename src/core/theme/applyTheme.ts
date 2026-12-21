@@ -2,7 +2,17 @@
 // 写 data-theme + 注入排版 CSS 变量
 // 详见 docs/06-主题与设计规范.md §9
 
-import type { ThemeId, ThemeMode, TypographySettings, ContentWidth } from '../ipc/types';
+import { activePalette, baseTheme, isDark, paired, paletteVars, schedule, validHex } from './palette';
+import { accentFor, applyPaper, paperFor } from './paper';
+import { systemAccent } from '../ipc/commands';
+import type {
+  AppearanceSettings,
+  Palette,
+  ThemeId,
+  ThemeMode,
+  TypographySettings,
+  ContentWidth,
+} from '../ipc/types';
 import { THEMES } from './themes';
 
 // localStorage 键名
@@ -11,37 +21,78 @@ const TYPOGRAPHY_KEY = 'nb.typography';
 
 // ── 主题解析 ──
 
-// 「跟随系统」固定映射：浅色用晨光，深色用墨夜。
-// 设置中的 appearance.systemLightTheme / systemDarkTheme 仅为兼容旧配置保留，不再读取。
+// 未开启个性化时与旧版完全一致。
 export const SYSTEM_LIGHT_THEME: ThemeId = 'chen-guang';
 export const SYSTEM_DARK_THEME: ThemeId = 'mo-ye';
+const CACHE = 'nb.theme.palette';
+const prefersDark = () =>
+  typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-color-scheme: dark)').matches;
 
-/**
- * 解析实际生效的主题 ID
- * 如果 themeMode === 'system'，根据 prefers-color-scheme 返回晨光或墨夜
- */
-export function resolveTheme(themeMode: ThemeMode): ThemeId {
-  if (themeMode !== 'system') {
-    return themeMode;
-  }
-  const prefersDark =
-    typeof window !== 'undefined' &&
-    window.matchMedia('(prefers-color-scheme: dark)').matches;
-  return prefersDark ? SYSTEM_DARK_THEME : SYSTEM_LIGHT_THEME;
+export function resolveTheme(themeMode: ThemeMode, appearance?: AppearanceSettings): ThemeId {
+  return baseTheme(
+    activePalette(
+      appearance ?? { themeMode, systemLightTheme: SYSTEM_LIGHT_THEME, systemDarkTheme: SYSTEM_DARK_THEME },
+      prefersDark(),
+    ),
+  );
 }
 
-/**
- * 应用主题到 documentElement
- * 写 data-theme 属性 + 缓存到 localStorage
- */
-export function applyTheme(themeId: ThemeId): void {
+let appliedKeys: string[] = [];
+let accentTicket = 0;
+let lastAccent: string | undefined;
+
+function paint(p: Palette, accent?: string) {
   const root = document.documentElement;
-  root.dataset.theme = themeId;
-  // 缓存到 localStorage，供 main.tsx 防首屏闪烁读取
-  try {
-    localStorage.setItem(THEME_RESOLVED_KEY, themeId);
-  } catch {
-    // ignore
+  const vars = paletteVars(p, accent);
+  for (const key of appliedKeys) if (!(key in vars)) root.style.removeProperty(key);
+  appliedKeys = Object.keys(vars);
+  for (const [key, value] of Object.entries(vars)) root.style.setProperty(key, value);
+  root.dataset.theme = baseTheme(p);
+}
+
+/** 按需读取平台色，旧请求完成时不得覆盖新选择。 */
+export function applyTheme(themeId: ThemeId, a?: AppearanceSettings): void {
+  const current = a ?? {
+    themeMode: themeId,
+    systemLightTheme: SYSTEM_LIGHT_THEME,
+    systemDarkTheme: SYSTEM_DARK_THEME,
+  };
+  const p = activePalette(current, prefersDark());
+  const accent = current.personalization?.accent;
+  const ticket = ++accentTicket;
+  // 首屏只缓存当前固定配色或明暗两套配色。程序关闭期间换色也可在 React 启动前解析。
+  const render = (color?: string) => {
+    paint(p, color);
+    const { themeMode, personalization } = current;
+    const auto = themeMode === 'schedule' || themeMode === 'system';
+    const snapshot = {
+      themeMode,
+      accent: color,
+      lightAt: personalization?.lightAt,
+      darkAt: personalization?.darkAt,
+      light: auto ? paired(current, false) : p,
+      dark: auto ? paired(current, true) : undefined,
+    };
+    try {
+      localStorage.setItem(THEME_RESOLVED_KEY, baseTheme(p));
+      localStorage.setItem(CACHE, JSON.stringify(snapshot));
+    } catch {
+      /* 禁用缓存不影响切换 */
+    }
+  };
+  render(accentFor(current, lastAccent));
+  const dark = isDark(p);
+  applyPaper(paperFor(current), dark);
+  if (accent === 'system') {
+    void systemAccent()
+      .catch(() => null)
+      .then((value) => {
+        if (ticket !== accentTicket) return;
+        const next = validHex(value) ? value : undefined;
+        if (lastAccent === next) return;
+        lastAccent = next;
+        render(lastAccent);
+      });
   }
 }
 
@@ -104,7 +155,10 @@ export function contentWidthToPercent(width: string | ContentWidth | undefined):
 export function quoteFontFamily(font: string): string {
   const trimmed = font.trim();
   if (!trimmed) return '';
-  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
     return trimmed;
   }
   if (/[\s,]/g.test(trimmed)) {
@@ -126,7 +180,10 @@ export function formatFontFamily(
 
   // 西文字体优先匹配西文/数字/符号
   if (enFont && enFont.trim()) {
-    const parts = enFont.split(',').map((p) => p.trim()).filter(Boolean);
+    const parts = enFont
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean);
     for (const p of parts) {
       list.push(quoteFontFamily(p));
     }
@@ -134,7 +191,10 @@ export function formatFontFamily(
 
   // 中文字体匹配汉字/全角标点
   if (zhFont && zhFont.trim()) {
-    const parts = zhFont.split(',').map((p) => p.trim()).filter(Boolean);
+    const parts = zhFont
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean);
     for (const p of parts) {
       list.push(quoteFontFamily(p));
     }
@@ -225,11 +285,7 @@ export function applyTypography(t: Partial<TypographySettings>): void {
   root.style.setProperty('--content-max-width', resolveContentWidth(merged.contentWidth));
 
   // 2. 代码 / 纯文本排版（.sql / .txt / .json 等及代码块）(西文等宽 + 中文等宽)
-  const monoFontFamilyCss = formatFontFamily(
-    merged.monoFontFamily,
-    merged.monoFontFamilyZh,
-    'monospace',
-  );
+  const monoFontFamilyCss = formatFontFamily(merged.monoFontFamily, merged.monoFontFamilyZh, 'monospace');
   root.style.setProperty('--mono-font-family', monoFontFamilyCss);
   root.style.setProperty('--mono-font-size', `${merged.monoFontSize}px`);
   root.style.setProperty('--mono-line-height', `${merged.monoLineHeight ?? 1.5}`);
@@ -250,11 +306,7 @@ export function applyTypography(t: Partial<TypographySettings>): void {
   root.style.setProperty('--explorer-item-height', `${merged.explorerLineHeight ?? 24}px`);
 
   // 4. 软件全局界面 UI 排版（包括设置弹窗、提示、标题栏与状态栏等）
-  const uiFontFamilyCss = formatFontFamily(
-    merged.uiFontFamily,
-    merged.uiFontFamilyZh,
-    'sans-serif',
-  );
+  const uiFontFamilyCss = formatFontFamily(merged.uiFontFamily, merged.uiFontFamilyZh, 'sans-serif');
   root.style.setProperty('--ui-font-family', uiFontFamilyCss);
   root.style.setProperty('--ui-font-size', `${merged.uiFontSize ?? 13}px`);
 
@@ -290,7 +342,20 @@ export function applyCachedTypography(): void {
 export function applyCachedTheme(): boolean {
   try {
     const cached = localStorage.getItem(THEME_RESOLVED_KEY) as ThemeId | null;
-    if (cached && cached in THEMES) {
+    const raw = localStorage.getItem(CACHE);
+    if (raw) {
+      const { themeMode, lightAt, darkAt, light, dark, accent } = JSON.parse(raw);
+      const night =
+        themeMode === 'schedule'
+          ? schedule({ personalization: { lightAt, darkAt } }, new Date()).dark
+          : themeMode === 'system' && prefersDark();
+      const p = night ? dark : light;
+      if (p && [p.text, p.bg, p.accent, p.sidebar].every(validHex)) {
+        paint(p, accent);
+        return true;
+      }
+    }
+    if (cached && Object.hasOwn(THEMES, cached)) {
       document.documentElement.dataset.theme = cached;
       return true;
     }
@@ -304,32 +369,43 @@ export function applyCachedTheme(): boolean {
 
 let mediaQueryUnlisten: (() => void) | null = null;
 
-/**
- * 开始监听系统主题变化
- * 当 themeMode === 'system' 时自动切换
- */
-export function startSystemThemeListener(
-  isSystem: () => boolean,
-  onChange: (resolved: ThemeId) => void,
-): void {
+/** 每个窗口最多一个切换定时器。唤醒、重新聚焦、系统换色时重新核对。 */
+export function startSystemThemeListener(a: AppearanceSettings, onChange: () => void): void {
   stopSystemThemeListener();
-
-  const mq = window.matchMedia('(prefers-color-scheme: dark)');
-  const handler = (e: MediaQueryListEvent) => {
-    if (!isSystem()) return;
-    const resolved = e.matches ? SYSTEM_DARK_THEME : SYSTEM_LIGHT_THEME;
-    applyTheme(resolved);
-    onChange(resolved);
+  if (typeof window === 'undefined') return;
+  const automatic = a.themeMode === 'system';
+  const timed = a.themeMode === 'schedule';
+  if (!automatic && !timed && a.personalization?.accent !== 'system') return;
+  const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
+  let timer: number | undefined;
+  const arm = () => {
+    if (!timed) return;
+    window.clearTimeout(timer);
+    timer = window.setTimeout(refresh, schedule(a, new Date()).delay);
   };
-
-  mq.addEventListener('change', handler);
-  mediaQueryUnlisten = () => mq.removeEventListener('change', handler);
+  // 普通聚焦且配色未变时无需重复写 CSS 或缓存。系统强调色仅在回到前台时复查。
+  let last = activePalette(a, prefersDark()).id;
+  const refresh = () => {
+    if (!document.hidden) {
+      const next = activePalette(a, prefersDark()).id;
+      if (last !== next || a.personalization?.accent === 'system') onChange();
+      last = next;
+    }
+    arm();
+  };
+  arm();
+  if (automatic) mq?.addEventListener('change', refresh);
+  window.addEventListener('focus', refresh);
+  document.addEventListener('visibilitychange', refresh);
+  mediaQueryUnlisten = () => {
+    if (automatic) mq?.removeEventListener('change', refresh);
+    window.clearTimeout(timer);
+    window.removeEventListener('focus', refresh);
+    document.removeEventListener('visibilitychange', refresh);
+  };
 }
 
-/** 停止系统主题监听 */
 export function stopSystemThemeListener(): void {
-  if (mediaQueryUnlisten) {
-    mediaQueryUnlisten();
-    mediaQueryUnlisten = null;
-  }
+  mediaQueryUnlisten?.();
+  mediaQueryUnlisten = null;
 }
