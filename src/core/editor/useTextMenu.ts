@@ -26,22 +26,32 @@ function touchPosition(root: HTMLElement, x: number, y: number): TextMenuPositio
   return { x, y: above ? top - gap - touchHeight : bottom + gap, touchHeight };
 }
 
+/** 优先使用标准坐标接口，旧版 WebView 通过 Range 获取同一位置。 */
+function caretAt(x: number, y: number) {
+  const point = document.caretPositionFromPoint?.(x, y);
+  if (point) return { node: point.offsetNode, offset: point.offset };
+  const range = document.caretRangeFromPoint?.(x, y);
+  return range && { node: range.startContainer, offset: range.startOffset };
+}
+
 /** 部分 WebView 拦截原生菜单后不会选词。用实际排版坐标定位，保留已有选区内的长按。 */
 function startSelection(root: HTMLElement, x: number, y: number) {
   const selection = document.getSelection();
-  const start = document.caretRangeFromPoint?.(x, y);
-  if (!selection || !start || !root.contains(start.startContainer)) return;
+  const start = caretAt(x, y);
+  if (!selection || !start || !root.contains(start.node)) return;
   if (!selection.isCollapsed && root.contains(selection.anchorNode) &&
-      selection.getRangeAt(0).isPointInRange(start.startContainer, start.startOffset)) return start;
+      selection.getRangeAt(0).isPointInRange(start.node, start.offset)) return start;
 
   // 先禁用软键盘再同步 DOM 焦点，确保两种编辑器都能接收 selectionchange。
   root.focus({ preventScroll: true });
-  const node = start.startContainer;
-  const word = start.cloneRange();
+  const node = start.node;
+  const word = document.createRange();
+  word.setStart(node, start.offset);
+  word.collapse(true);
   if (node.nodeType === Node.TEXT_NODE && typeof Intl.Segmenter === 'function') {
     const text = node.textContent ?? '';
     const part = new Intl.Segmenter(undefined, { granularity: 'word' })
-      .segment(text).containing(Math.min(start.startOffset, text.length - 1));
+      .segment(text).containing(Math.min(start.offset, text.length - 1));
     if (part?.isWordLike) {
       word.setStart(node, part.index);
       word.setEnd(node, part.index + part.segment.length);
@@ -77,7 +87,8 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition)
         target.closest('input,textarea,select,[contenteditable="false"]')) return;
 
     const root = editable;
-    let anchor: Range | undefined;
+    // 保存固定的节点和偏移，避免编辑器重绘选区时实时 Range 被挪到行首。
+    let anchor: ReturnType<typeof caretAt> | undefined;
     const start = event.touches[0];
     let x = start.clientX;
     let y = start.clientY;
@@ -88,6 +99,7 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition)
     const controller = new AbortController();
     const options = { capture: true, signal: controller.signal };
     const original = root.getAttribute('inputmode');
+    const policy = root.getAttribute('virtualkeyboardpolicy');
 
     function cancel() {
       clearTimeout(timer);
@@ -95,6 +107,8 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition)
       if (requested) {
         if (original === null) root.removeAttribute('inputmode');
         else root.setAttribute('inputmode', original);
+        if (policy === null) root.removeAttribute('virtualkeyboardpolicy');
+        else root.setAttribute('virtualkeyboardpolicy', policy);
       }
       gesture.current = null;
     }
@@ -114,9 +128,14 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition)
     function request() {
       if (!requested) {
         requested = true;
+        // 已在输入时先收起键盘。hide 要求手动策略，提前设置 none 会让请求失效。
+        root.setAttribute('virtualkeyboardpolicy', 'manual');
+        if (document.activeElement === root && original !== 'none') {
+          const keyboard = (navigator as Navigator & { virtualKeyboard?: { hide(): void } }).virtualKeyboard;
+          keyboard?.hide();
+        }
+        // 尚未聚焦时直接禁止唤起，兼容没有 VirtualKeyboard API 的 WebView。
         root.setAttribute('inputmode', 'none');
-        const keyboard = (navigator as Navigator & { virtualKeyboard?: { hide(): void } }).virtualKeyboard;
-        keyboard?.hide();
         anchor = startSelection(root, x, y);
       }
       settle();
@@ -136,9 +155,13 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition)
       // 长按后直接拖动选区，禁止这次手势滚动页面；普通滑动仍由浏览器处理。
       if (!anchor) return;
       if (e.cancelable) e.preventDefault();
-      const end = document.caretRangeFromPoint(x, y);
-      if (end && root.contains(end.startContainer)) {
-        document.getSelection()?.setBaseAndExtent(anchor.startContainer, anchor.startOffset, end.startContainer, end.startOffset);
+      // 代码高亮重建文字节点后按初始触点重新定位。
+      if (!root.contains(anchor.node) || (anchor.node instanceof Text && anchor.offset > anchor.node.length)) {
+        anchor = caretAt(start.clientX, start.clientY);
+      }
+      const end = caretAt(x, y);
+      if (anchor && root.contains(anchor.node) && end && root.contains(end.node)) {
+        document.getSelection()?.setBaseAndExtent(anchor.node, anchor.offset, end.node, end.offset);
       }
     }, { ...options, passive: false });
     document.addEventListener('touchend', (e) => {

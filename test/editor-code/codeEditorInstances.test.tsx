@@ -76,6 +76,8 @@ describe('编辑器能力注册表（code 实例）', () => {
 
   it('触屏等待松手与选区稳定，取消或关闭时恢复键盘输入模式', () => {
     const { root, host } = mountEditor(KEY_B);
+    const keyboard = Object.getOwnPropertyDescriptor(navigator, 'virtualKeyboard');
+    const rect = Object.getOwnPropertyDescriptor(Range.prototype, 'getBoundingClientRect');
     vi.useFakeTimers();
     try {
       const body = host.querySelector<HTMLElement>('.cm-content')!;
@@ -89,20 +91,35 @@ describe('编辑器能力注册表（code 实例）', () => {
       touch('touchcancel');
       act(() => { vi.advanceTimersByTime(500); });
       expect(body.hasAttribute('inputmode')).toBe(false);
+      // 先轻点编辑，键盘已打开时 hide 必须早于 inputmode=none，且正文仍有焦点。
+      const hide = vi.fn(() => [document.activeElement, body.getAttribute('virtualkeyboardpolicy'), body.getAttribute('inputmode')]);
+      Object.defineProperty(navigator, 'virtualKeyboard', { configurable: true, value: { hide } });
+      body.setAttribute('virtualkeyboardpolicy', 'auto');
+      act(() => body.focus());
+      // jsdom 不做排版，编辑器同步时会重建选区，测试期间为新旧选区提供相同位置。
+      Range.prototype.getBoundingClientRect = () => new DOMRect(20, 100, 30, 20);
       touch('touchstart');
       touch('contextmenu');
       act(() => { vi.advanceTimersByTime(700); });
+      expect(hide).toHaveBeenCalledOnce();
+      expect(hide).toHaveReturnedWith([body, 'manual', null]);
       expect(body.getAttribute('inputmode')).toBe('none');
       expect(host.querySelector('[role="menu"]')).toBeNull();
       touch('touchend');
       act(() => { vi.advanceTimersByTime(100); });
       expect(host.querySelector('[role="menu"]')).toBeNull();
       act(() => { vi.advanceTimersByTime(300); });
-      expect(host.querySelector('[role="menu"]')).toBeTruthy();
+      const menu = host.querySelector<HTMLElement>('[role="menu"]')!;
+      expect(parseFloat(menu.style.top)).toBeGreaterThan(120);
       touch('pointerdown');
+      expect(body.getAttribute('virtualkeyboardpolicy')).toBe('auto');
       expect(body.hasAttribute('inputmode')).toBe(false);
       expect(host.querySelector('[role="menu"]')).toBeNull();
     } finally {
+      if (rect) Object.defineProperty(Range.prototype, 'getBoundingClientRect', rect);
+      else Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect');
+      if (keyboard) Object.defineProperty(navigator, 'virtualKeyboard', keyboard);
+      else Reflect.deleteProperty(navigator, 'virtualKeyboard');
       vi.useRealTimers();
       unmountEditor(root, host);
     }
