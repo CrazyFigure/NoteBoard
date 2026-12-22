@@ -88,7 +88,8 @@ pub fn window_shell_ready(
     };
     if let Some(win) = app.get_webview_window(&label) {
         let _ = win.show();
-        // 最大化必须在 show 之后执行，避免 Windows 对隐藏窗口提前显示导致白屏闪现。
+        // 最大化仅桌面端存在，且必须在 show 之后执行，避免 Windows 对隐藏窗口提前显示导致白屏闪现。
+        #[cfg(desktop)]
         if hint.as_ref().is_some_and(|h| h.should_maximize) {
             let _ = win.maximize();
         }

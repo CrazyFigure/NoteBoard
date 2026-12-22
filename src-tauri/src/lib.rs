@@ -38,6 +38,8 @@ pub mod local_search;
 
 use state::AppState;
 use std::sync::Mutex;
+// 仅桌面端在下方事件回调中通过 Manager 读取 app_handle
+#[cfg(desktop)]
 use tauri::Manager;
 
 /// 应用入口（桌面端由 main.rs 调用；移动端由 mobile_entry_point 宏生成的原生入口调用）
@@ -338,6 +340,8 @@ pub fn run() {
             if let tauri::WebviewEvent::DragDrop(event) = event {
                 window::tab_drag::record_drop(webview.app_handle(), webview.window().label(), event);
             }
+            #[cfg(not(desktop))]
+            let _ = (webview, event);
         })
         .build(context)
         .expect("error while building NoteBoard application")
