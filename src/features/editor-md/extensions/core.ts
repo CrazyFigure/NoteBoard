@@ -30,7 +30,7 @@ import { renderTableMarkdown, tableMarkdownStyleOf, type TableMarkdownStyle } fr
 import { MarkdownHtmlEntity } from '../markdownHtmlEntities';
 import { MarkdownBulletList, MarkdownOrderedList, MarkdownTaskList } from '../markdownListSpacing';
 import { Extension, type Extensions, type JSONContent, type MarkdownParseHelpers, type MarkdownParseResult, type MarkdownToken, type MarkdownTokenizer } from '@tiptap/core';
-import { EnhancedImageBlockCore as EnhancedImageBlock, formatMarkdownDestination, parseLinkedImageToken } from '../imageCore';
+import { EnhancedImageBlockCore as EnhancedImageBlock, InlineImageCore, formatMarkdownDestination, parseLinkedImageToken } from '../imageCore';
 import { formatShortcut } from '../../../core/shortcuts';
 
 /** 只传递影响文档语法的选项，不读取全局 store。 */
@@ -283,6 +283,7 @@ export function buildCoreExtensions(options?: CoreExtensionsOptions): Extensions
 
     // 本地图片增强扩展（支持 Base64、本地相对路径 Asset 解析、大图预览与排版调节）
     EnhancedImageBlock,
+    InlineImageCore,
     // 下划线（安全的 `++` Markdown tokenizer）
     SafeMarkdownUnderline,
     // 文本高亮扩展（支持多色配置；安全的 `==` Markdown tokenizer，避免误伤 `a == b`）

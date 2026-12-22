@@ -151,12 +151,21 @@ const TEXT_DIFF_CSS = `
   padding: 4px 6px;
 }
 [data-platform='mobile'] .nb-diff-tbtn {
-  min-height: 30px;
+  min-width: 36px;
+  min-height: 38px;
   padding: 3px 7px;
 }
 @media (max-width: 639px) {
   [data-platform='mobile'] .nb-diff-spacer { display: none; }
-  [data-platform='mobile'] .nb-diff-name { max-width: 88px; }
+  /* 首行固定左右文件，第二行放差异导航，避免文件操作换行后失去归属。 */
+  [data-platform='mobile'] .nb-diff-toolbar { display: grid; grid-template-columns: repeat(8,minmax(0,1fr)); gap: 2px; }
+  [data-platform='mobile'] .nb-diff-name { grid-row: 2; grid-column: span 4; max-width: 100%; text-align: center; }
+  [data-platform='mobile'] .nb-diff-tbtn { min-width: 0; padding: 2px; justify-content: center; }
+  [data-platform='mobile'] .nb-diff-tbtn-accent { grid-column: span 2; }
+  [data-platform='mobile'] .nb-diff-tbtn:nth-last-of-type(3) { grid-area: 1 / 5; }
+  [data-platform='mobile'] .nb-diff-tbtn:nth-last-of-type(2) { grid-area: 1 / 6; }
+  [data-platform='mobile'] .nb-diff-tbtn:last-of-type { grid-area: 1 / 7 / 2 / 9; }
+  [data-platform='mobile'] .nb-diff-count { grid-column: span 3; text-align: center; }
 }
 `;
 
@@ -599,19 +608,19 @@ export function TextDiffView({ docKey }: { docKey: string }) {
       {/* 工具栏：左=原文侧操作，中=对比控制，右=修改文侧操作 */}
       <div className="nb-diff-toolbar">
         <Tooltip content="打开文件到左侧" side="bottom" sideOffset={4}>
-          <button type="button" className="nb-diff-tbtn nb-diff-tbtn-accent" onClick={() => void handleOpenFile('a')}>
+          <button aria-label="打开文件到左侧" type="button" className="nb-diff-tbtn nb-diff-tbtn-accent" onClick={() => void handleOpenFile('a')}>
             <FolderOpen size={13} />
-            <span>打开文件</span>
+            <span>{IS_MOBILE_UI ? '打开左侧' : '打开文件'}</span>
           </button>
         </Tooltip>
         <span className="nb-diff-name">{leftName}</span>
         <Tooltip content="复制左侧全文" side="bottom" sideOffset={4}>
-          <button type="button" className="nb-diff-tbtn" onClick={() => handleCopy('a')}>
+          <button aria-label="复制左侧全文" type="button" className="nb-diff-tbtn" onClick={() => handleCopy('a')}>
             <Copy size={13} />
           </button>
         </Tooltip>
         <Tooltip content="清空左侧内容" side="bottom" sideOffset={4}>
-          <button type="button" className="nb-diff-tbtn" onClick={() => handleClear('a')}>
+          <button aria-label="清空左侧内容" type="button" className="nb-diff-tbtn" onClick={() => handleClear('a')}>
             <Trash2 size={13} />
           </button>
         </Tooltip>
@@ -619,23 +628,23 @@ export function TextDiffView({ docKey }: { docKey: string }) {
         <span className="nb-diff-spacer" />
 
         <Tooltip content="交换两侧内容" side="bottom" sideOffset={4}>
-          <button type="button" className="nb-diff-tbtn" onClick={handleSwap}>
+          <button aria-label="交换两侧内容" type="button" className="nb-diff-tbtn" onClick={handleSwap}>
             <ArrowLeftRight size={13} />
           </button>
         </Tooltip>
         <Tooltip content="上一处差异" side="bottom" sideOffset={4}>
-          <button type="button" className="nb-diff-tbtn" onClick={() => handleNav('prev')}>
+          <button aria-label="上一处差异" type="button" className="nb-diff-tbtn" onClick={() => handleNav('prev')}>
             <ChevronUp size={13} />
           </button>
         </Tooltip>
         <Tooltip content="下一处差异" side="bottom" sideOffset={4}>
-          <button type="button" className="nb-diff-tbtn" onClick={() => handleNav('next')}>
+          <button aria-label="下一处差异" type="button" className="nb-diff-tbtn" onClick={() => handleNav('next')}>
             <ChevronDown size={13} />
           </button>
         </Tooltip>
         <span className="nb-diff-count">{chunkCount > 0 ? `${chunkCount} 处差异` : '无差异'}</span>
         <Tooltip content="折叠相同行" side="bottom" sideOffset={4}>
-          <button
+          <button aria-label="折叠相同行"
             type="button"
             className={`nb-diff-tbtn${collapseOn ? ' nb-diff-tbtn-on' : ''}`}
             onClick={handleToggleCollapse}
@@ -644,7 +653,7 @@ export function TextDiffView({ docKey }: { docKey: string }) {
           </button>
         </Tooltip>
         <Tooltip content={softWrap ? '关闭自动换行' : '开启自动换行'} side="bottom" sideOffset={4}>
-          <button
+          <button aria-label={softWrap ? '关闭自动换行' : '开启自动换行'}
             type="button"
             className={`nb-diff-tbtn${softWrap ? ' nb-diff-tbtn-on' : ''}`}
             onClick={handleToggleWrap}
@@ -656,20 +665,20 @@ export function TextDiffView({ docKey }: { docKey: string }) {
         <span className="nb-diff-spacer" />
 
         <Tooltip content="清空右侧内容" side="bottom" sideOffset={4}>
-          <button type="button" className="nb-diff-tbtn" onClick={() => handleClear('b')}>
+          <button aria-label="清空右侧内容" type="button" className="nb-diff-tbtn" onClick={() => handleClear('b')}>
             <Trash2 size={13} />
           </button>
         </Tooltip>
         <Tooltip content="复制右侧全文" side="bottom" sideOffset={4}>
-          <button type="button" className="nb-diff-tbtn" onClick={() => handleCopy('b')}>
+          <button aria-label="复制右侧全文" type="button" className="nb-diff-tbtn" onClick={() => handleCopy('b')}>
             <Copy size={13} />
           </button>
         </Tooltip>
         <span className="nb-diff-name">{rightName}</span>
         <Tooltip content="打开文件到右侧" side="bottom" sideOffset={4}>
-          <button type="button" className="nb-diff-tbtn nb-diff-tbtn-accent" onClick={() => void handleOpenFile('b')}>
+          <button aria-label="打开文件到右侧" type="button" className="nb-diff-tbtn nb-diff-tbtn-accent" onClick={() => void handleOpenFile('b')}>
             <FolderOpen size={13} />
-            <span>打开文件</span>
+            <span>{IS_MOBILE_UI ? '打开右侧' : '打开文件'}</span>
           </button>
         </Tooltip>
       </div>

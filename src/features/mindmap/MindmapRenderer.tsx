@@ -1138,6 +1138,11 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
     const viewH = container.clientHeight;
     const auto = autoCenterRef.current;
     if (auto && (panRef.current !== auto.pan || (auto.zoom === zoom && auto.width === viewW && auto.height === viewH))) return;
+    // 手机首次以默认比例打开时适配整图，保留已恢复的自定义比例和手动缩放。
+    if (IS_MOBILE_UI && !auto && zoom === 1 && contentBounds) {
+      const fit = Math.max(0.25, Math.min((viewW - 32) / contentBounds.width, (viewH - 32) / contentBounds.height));
+      if (fit < 1) onZoomChange(fit);
+    }
     // 首次显示以整图居中为准，一屏放不下时也不改成以中心主题居中
     const next = getContentCenterPan(viewW, viewH, zoom, true);
     if (!next) return;
@@ -4099,11 +4104,11 @@ export const MindmapRenderer = forwardRef<MindmapRendererHandle, MindmapRenderer
       {deleteConfirm && (
         <MindmapConfirmDialog
           title="删除节点"
-          message={formatShortcut(
+          message={
             deleteConfirm.nodeIds.length > 1
-              ? `将删除 ${deleteConfirm.nodeIds.length} 个节点及其下 ${deleteConfirm.descendantCount} 个子节点。删除后可用 Ctrl+Z 撤销。`
-              : `该节点下还有 ${deleteConfirm.descendantCount} 个子节点，将一并删除。删除后可用 Ctrl+Z 撤销。`,
-          )}
+              ? `将删除 ${deleteConfirm.nodeIds.length} 个节点及其下 ${deleteConfirm.descendantCount} 个子节点。${formatShortcut('删除后可用 Ctrl+Z 撤销。', '删除后可撤销。')}`
+              : `该节点下还有 ${deleteConfirm.descendantCount} 个子节点，将一并删除。${formatShortcut('删除后可用 Ctrl+Z 撤销。', '删除后可撤销。')}`
+          }
           confirmLabel="删除"
           onCancel={() => setDeleteConfirm(null)}
           onConfirm={() => {

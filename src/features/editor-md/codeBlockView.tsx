@@ -190,6 +190,7 @@ function CodeBlockComponent({ node, editor, getPos, updateAttributes }: NodeView
         {/* 语言选择下拉 */}
         <div
           ref={dropdownRef}
+          data-code-language=""
           style={{
             position: 'relative',
             display: 'flex',

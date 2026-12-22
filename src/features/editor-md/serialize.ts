@@ -783,6 +783,7 @@ function removeRedundantMarkdownEscapes(
       const { parsed, tokens } = captureMarkdownBlockTokens(manager.instance, () => manager.parse!(restoreForParse(candidateMarkdown)));
       // 语义校验与打开文档使用相同的首尾换行规则，复用本次解析的词法结果。
       if (tokens) restoreOuterParagraphBreaks(parsed.content, tokens);
+      normalizeParsedImages(parsed);
       deduplicateParsedMarkdownMarks(parsed as ParsedMarkdownNode);
       // 末尾换行等文档级属性不来自正文解析，比较前沿用参考文档的属性
       if (referenceDoc.attrs) parsed.attrs = { ...referenceDoc.attrs };
@@ -1206,6 +1207,24 @@ function deduplicateParsedMarkdownMarks(root: ParsedMarkdownNode): void {
   root.content?.forEach(deduplicateParsedMarkdownMarks);
 }
 
+// 单独的链接图片与普通图片统一成块。混排、列表首段和徽章保留在原位置，
+// 使用行内类型才能满足 paragraph 的 inline* 约束，同时保持分词数量和原文空白。
+function normalizeParsedImages(parent: JSONContent) {
+  parent.content?.forEach((child, index, siblings) => {
+    if (child.type === 'paragraph' || child.type === 'heading') {
+      const inline = child.content;
+      if (!inline) return;
+      const canLift = parent.type === 'doc' && child.type === 'paragraph' &&
+        !child.attrs?.textAlign && !child.attrs?.indent && inline.length === 1;
+      for (const node of inline) {
+        if (node.type !== 'image') continue;
+        if (canLift) siblings[index] = node;
+        else node.type = 'inlineImage';
+      }
+    } else if (child.content) normalizeParsedImages(child);
+  });
+}
+
 /**
  * 把一段 Markdown 解析为可直接插入编辑器的文档 JSON（不修改编辑器内容）。
  * 与整篇加载共用同一解析器与 mark 修复，并按 schema 显式校验；失败或未装配解析器时返回 null。
@@ -1234,6 +1253,7 @@ export function parseMarkdownToJson(editor: Editor, markdown: string, options: {
     // 粘贴格式检测借用本次词法结果区分裸网址和显式链接，无需二次解析。
     options.onTokens?.(tokens);
   }
+  normalizeParsedImages(parsed);
   deduplicateParsedMarkdownMarks(parsed as ParsedMarkdownNode);
   const doc = editor.schema.nodeFromJSON(parsed);
   if (recordSource) {

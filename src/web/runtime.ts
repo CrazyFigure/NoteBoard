@@ -92,6 +92,8 @@ export async function initializeWebRuntime(): Promise<void> {
   consumeWebOpenToken();
   const capabilities = await request<{ syncAvailable: boolean; authEnabled: boolean; historyAvailable?: boolean; account?: WebAccount | null; searchAvailable?: boolean; searchEnabled?: boolean }>('web_capabilities');
   syncAvailable = capabilities.syncAvailable;
+  // 旧部署没有返回能力字段时仍保留入口。
+  document.documentElement.dataset.historyAvailable = String(capabilities.historyAvailable !== false);
   setWebAccount(capabilities.authEnabled ? capabilities.account ?? null : null);
   // 全局搜索由管理员在服务器上开启，资源管理器按钮与搜索面板据此显示
   useLocalSearchStore.getState().setWebState({ available: !!capabilities.searchAvailable, enabled: !!capabilities.searchEnabled });

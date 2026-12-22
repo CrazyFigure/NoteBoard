@@ -2228,7 +2228,7 @@ export function BitableGridView({
                           padding: '2px',
                           background: isMenuOpen ? 'var(--editor-bg, #f1f5f9)' : undefined,
                         }}
-                        aria-label="字段配置与操作"
+                        aria-label={`${col.name}字段配置与操作`}
                       >
                         <MoreHorizontal size={13} />
                       </button>
@@ -3400,7 +3400,7 @@ export function BitableGridView({
                 } catch {
                   // fallback
                 }
-                showToast(formatShortcut('请使用快捷键 Ctrl+V 粘贴'));
+                showToast(formatShortcut('请使用快捷键 Ctrl+V 粘贴', '无法读取剪贴板，请检查粘贴权限'));
               },
             },
             {

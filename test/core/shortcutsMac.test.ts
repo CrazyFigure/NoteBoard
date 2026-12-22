@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 // 模拟 Mac：主修饰键为 Command
-vi.mock('@/core/platform', () => ({ USES_COMMAND_KEY: true }));
+vi.mock('@/core/platform', () => ({ USES_COMMAND_KEY: true, HIDE_SHORTCUTS: false }));
 
 import { formatShortcut, initShortcuts, registerShortcut, shouldPreventBrowserDefault } from '@/core/shortcuts';
 

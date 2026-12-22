@@ -1,3 +1,4 @@
+import { useSearchStore } from '../../stores/searchStore';
 // NoteBoard 浮层菜单与表格工具条
 // 支持选中文本浮层菜单（缩进和对齐/粗体/斜体/代码/字体颜色/多色高亮/链接/清除格式等）与精美表格操作工具条
 // 详见 docs/09-开发路线图.md 8.8, 8.9
@@ -23,6 +24,8 @@ import {
 } from 'lucide-react';
 import { handleLinkClick } from './linkHandler';
 import { normalizeHighlightAttributes } from './markdownInlineMarks';
+import { selectionActions } from './selectionActions';
+import { showToast } from '../../stores/toastStore';
 import { activeBlockAlign, canChangeBlockIndent, canSetBlockAlign, changeBlockIndent, setBlockAlign, type BlockAlign } from './blockFormat';
 import { ALIGN_OPTIONS, AlignIcon, INDENT_OPTIONS, TextColorGrid, TextColorIcon } from './formatPickers';
 import { useWindowStore } from '../../stores/windowStore';
@@ -485,6 +488,15 @@ export function EditorBubbleMenu({
   const openPanelRef = useRef(openPanel);
   openPanelRef.current = openPanel;
   const closePanel = useCallback(() => setOpenPanel(null), []);
+
+  // 只在点击时检查完整选区，避免拖选时反复遍历大文档。
+  const applyFormat = (kind: 'emphasis' | 'inline' | 'color' | 'style', run: () => void) => {
+    if (!selectionActions(editor)[kind]) {
+      showToast('当前选区不支持此文字格式', 'info');
+      return;
+    }
+    run();
+  };
   // 各下拉的开关回调保持稳定引用，避免每次渲染重新注册外部点击监听
   const panelToggles = useMemo(() => ({
     align: (open: boolean) => setOpenPanel(open ? 'align' : null),
@@ -555,12 +567,16 @@ export function EditorBubbleMenu({
   }) => {
     const { selection } = state;
     // 触屏长按选区由右键菜单接管，拖动手柄时避免第二层工具栏挡住文字。
+    // 搜索定位产生的选区不应覆盖查找和替换输入框。
+    if (useSearchStore.getState().isOpen) return false;
     if (currentEditor.view.dom.inputMode === 'none') return false;
     if (selection.empty) return false;
     // 鼠标仍按住（正在拖选）时暂不显示
     if (pointerSelectingRef.current) return false;
     // 不在代码块中显示浮层菜单
     if (currentEditor.isActive('codeBlock')) return false;
+    const code = currentEditor.schema.marks.code;
+    if (code && currentEditor.state.doc.rangeHasMark(selection.from, selection.to, code)) return false;
     // 跨单元格多选时不弹出行内文本气泡菜单，交由表格工具栏处理
     if (isCellSelection(selection)) return false;
     // 选中原子节点（Mermaid / 信息图 / 公式 / 图片 / HTML 块 / 分割线等）时文本格式无从施加，
@@ -683,25 +699,25 @@ export function EditorBubbleMenu({
         <BubbleButton
           title={formatShortcut('粗体 (Ctrl+B)')}
           icon={<Bold size={16} />}
-          onClick={() => editor.chain().focus().toggleBold().run()}
+          onClick={() => applyFormat('emphasis', () => editor.chain().focus().toggleBold().run())}
           active={formatState.bold}
         />
         <BubbleButton
           title={formatShortcut('斜体 (Ctrl+I)')}
           icon={<Italic size={16} />}
-          onClick={() => editor.chain().focus().toggleItalic().run()}
+          onClick={() => applyFormat('emphasis', () => editor.chain().focus().toggleItalic().run())}
           active={formatState.italic}
         />
         <BubbleButton
           title={formatShortcut('下划线 (Ctrl+U)')}
           icon={<Underline size={16} />}
-          onClick={() => editor.chain().focus().toggleUnderline().run()}
+          onClick={() => applyFormat('style', () => editor.chain().focus().toggleUnderline().run())}
           active={formatState.underline}
         />
         <BubbleButton
           title={formatShortcut('删除线 (Ctrl+Shift+X)')}
           icon={<Strikethrough size={16} />}
-          onClick={() => editor.chain().focus().toggleStrike().run()}
+          onClick={() => applyFormat('style', () => editor.chain().focus().toggleStrike().run())}
           active={formatState.strike}
         />
 
@@ -710,7 +726,7 @@ export function EditorBubbleMenu({
         <BubbleButton
           title="行内代码"
           icon={<Code size={16} />}
-          onClick={() => editor.chain().focus().toggleCode().run()}
+          onClick={() => applyFormat('inline', () => editor.chain().focus().toggleCode().run())}
           active={formatState.code}
         />
 
@@ -725,7 +741,7 @@ export function EditorBubbleMenu({
           <TextColorGrid
             activeColor={formatState.textColorValue}
             onSelect={(color) => {
-              editor.chain().focus().setMark('textColor', { color }).run();
+              applyFormat('color', () => editor.chain().focus().setMark('textColor', { color }).run());
               closePanel();
             }}
             onClear={() => {
@@ -787,7 +803,7 @@ export function EditorBubbleMenu({
         <BubbleButton
           title="清除格式"
           icon={<RemoveFormatting size={16} />}
-          onClick={() => editor.chain().focus().unsetAllMarks().clearNodes().run()}
+          onClick={() => editor.chain().focus().unsetAllMarks().run()}
         />
       </div>
     </BubbleMenu>

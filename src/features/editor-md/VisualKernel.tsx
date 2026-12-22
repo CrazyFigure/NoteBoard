@@ -30,6 +30,8 @@ import { TableDragHandles } from './tableDragHandle';
 import { PasteFormatPrompt } from './PasteFormatPrompt';
 import { useRichTextMenu } from './useRichTextMenu';
 import { EditorContextMenu } from './EditorContextMenu';
+import { selectionActions } from './selectionActions';
+import { showToast } from '../../stores/toastStore';
 import { LinkModal } from './LinkModal';
 import { useDocumentStore } from '../../stores/documentStore';
 import { useWindowStore } from '../../stores/windowStore';
@@ -303,6 +305,11 @@ export function VisualKernel({
   const handleOpenLinkModal = useCallback(() => {
     if (!editor) return;
 
+    // 快捷键与工具栏也必须遵守菜单限制，避免弹窗把表格、公式或跨段内容替换为一行文字。
+    if (!selectionActions(editor).link) {
+      showToast('请在同一段内选择连续文字，避开代码、对象或多个链接', 'info');
+      return;
+    }
     let from = editor.state.selection.from;
     let to = editor.state.selection.to;
     let initialText = '';
@@ -462,6 +469,7 @@ export function VisualKernel({
       {showEditingUi && contextMenu && editor && (
         <EditorContextMenu
           editor={editor}
+          docKey={docKey}
           position={contextMenu}
           hasSelection={!editor.state.selection.empty}
           onClose={closeMenu}

@@ -2,13 +2,48 @@
 // 供右键菜单「转为 …」使用；与「转为标题 / 引用块」一样按整块转换，不拆分段落
 
 import { getTextBetween, getTextSerializersFromSchema, type Editor } from '@tiptap/core';
-import { NodeRange, type NodeType } from '@tiptap/pm/model';
-import { TextSelection } from '@tiptap/pm/state';
+import { NodeRange, type NodeType, type ResolvedPos } from '@tiptap/pm/model';
+import { TextSelection, type Selection } from '@tiptap/pm/state';
 import { findWrapping } from '@tiptap/pm/transform';
+
+// 仅允许扩大到完整覆盖的父块。列表首段不能直接替换，选一个字时不能连兄弟项一起改写。
+function covers(range: NodeRange, $from: ResolvedPos, $to: ResolvedPos) {
+  return TextSelection.findFrom($from.doc.resolve(range.start), 1)?.from === $from.pos &&
+    TextSelection.findFrom($to.doc.resolve(range.end), -1)?.to === $to.pos;
+}
+
+/** 所有入口共用范围判定。表格选区可能有多个不连续范围，不能只处理头单元格。 */
+export function conversionRange(selection: Selection, type: NodeType, wrap: boolean) {
+  const { $from, $to } = selection;
+  if ('$anchorCell' in selection || $from.depth === 0 && selection.empty) return null;
+  let range = $from.blockRange($to);
+  while (range) {
+    if (range.parent.type.spec.tableRole) return null;
+    // 跨容器时 blockRange 会直接返回公共祖先，需分别核对两端，避免带上未选的列表项。
+    if ($from.depth > range.depth + 1 && TextSelection.findFrom($from.doc.resolve(range.start), 1)?.from !== $from.pos) return null;
+    if ($to.depth > range.depth + 1 && TextSelection.findFrom($to.doc.resolve(range.end), -1)?.to !== $to.pos) return null;
+    if (wrap ? findWrapping(range, type) : range.parent.canReplaceWith(range.startIndex, range.endIndex, type)) {
+      let safe = true;
+      // 检查将被替换的整块，包括选区两侧的行内对象。没有无损文本表示的对象不能被吞掉。
+      $from.doc.nodesBetween(range.start, range.end, node => {
+        if (node.type.spec.tableRole || ['columnsBlock', 'columnBlock'].includes(node.type.name)) safe = false;
+        if (!wrap && !['paragraph', 'heading', 'text', 'hardBreak', 'mathInline', 'mathBlock', 'wikiLink',
+          'bulletList', 'orderedList', 'listItem'].includes(node.type.name)) safe = false;
+        if (!wrap && node.marks.some(mark => mark.type.name === 'link')) safe = false;
+        return safe;
+      });
+      return safe ? range : null;
+    }
+    if (!range.depth) break;
+    range = new NodeRange($from, $to, range.depth - 1);
+    if (!covers(range, $from, $to)) break;
+  }
+  return null;
+}
 
 /**
  * 用容器块（content 为 block+）包裹选区覆盖的所有块
- * 选区所在层级不允许直接包裹时（如列表项首段必须是段落）逐级向外扩大范围，直至能包裹为止
+ * 选区所在层级不允许直接包裹时（如列表项首段必须是段落）仅允许完整覆盖的父块
  */
 export function wrapSelectionInBlock(editor: Editor, typeName: string, attrs: Record<string, unknown>): boolean {
   const type = editor.schema.nodes[typeName];
@@ -19,18 +54,13 @@ export function wrapSelectionInBlock(editor: Editor, typeName: string, attrs: Re
     .chain()
     .focus()
     .command(({ tr }) => {
-      const { $from, $to } = tr.selection;
-      let range = $from.blockRange($to);
-      while (range) {
-        const wrapping = findWrapping(range, type, attrs);
-        if (wrapping) {
-          tr.wrap(range, wrapping).scrollIntoView();
-          applied = true;
-          return true;
-        }
-        range = range.depth > 0 ? new NodeRange($from, $to, range.depth - 1) : null;
-      }
-      return false;
+      const range = conversionRange(tr.selection, type, true);
+      if (!range) return false;
+      const wrapping = findWrapping(range, type, attrs);
+      if (!wrapping) return false;
+      tr.wrap(range, wrapping).scrollIntoView();
+      applied = true;
+      return true;
     })
     .run();
   return applied;
@@ -63,12 +93,7 @@ export function convertSelectionToCodeBlock(editor: Editor): boolean {
     .chain()
     .focus()
     .command(({ tr }) => {
-      const { $from, $to } = tr.selection;
-      let range = $from.blockRange($to);
-      // 逐级向外寻找允许放入代码块的层级（列表项首段等位置不能直接替换为代码块）
-      while (range && !range.parent.canReplaceWith(range.startIndex, range.endIndex, codeBlock)) {
-        range = range.depth > 0 ? new NodeRange($from, $to, range.depth - 1) : null;
-      }
+      const range = conversionRange(tr.selection, codeBlock, false);
       if (!range) return false;
       const textSerializers = getTextSerializersFromSchema(editor.schema);
       const lines: string[] = [];

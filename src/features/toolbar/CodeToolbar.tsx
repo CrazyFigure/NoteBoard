@@ -1,3 +1,4 @@
+import { HIDE_SHORTCUTS } from '../../core/platform';
 // NoteBoard 代码与纯文本编辑器顶部操作栏
 // 适用于 JSON, TXT, XML, YAML, SQL, LOG, INI 等全部代码与纯文本格式
 // 提供撤销/重做、JSON 专属格式化/压缩/校验多级菜单、文本大小写转换、视图辅助设置与搜索替换
@@ -44,7 +45,7 @@ import type { LanguageId } from '../../core/ipc/types';
 
 // Mac 键盘没有 Insert 键，只提示拖动和工具栏入口
 const COLUMN_EDIT_SHORTCUT = USES_COMMAND_KEY ? undefined : 'Alt+Shift+Insert';
-const COLUMN_EDIT_TITLE = `列编辑（${formatShortcut('Alt')} + 拖动或中键拖动）`;
+const COLUMN_EDIT_TITLE = HIDE_SHORTCUTS ? '列编辑' : `列编辑（${formatShortcut('Alt')} + 拖动或中键拖动）`;
 
 interface CodeToolbarProps {
   docKey: string;

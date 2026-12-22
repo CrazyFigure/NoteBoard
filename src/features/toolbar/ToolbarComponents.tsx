@@ -1,3 +1,4 @@
+import { HIDE_SHORTCUTS, IS_MOBILE_UI } from '../../core/platform';
 // NoteBoard 顶部操作栏基础 UI 组件集
 // 包含：基础按钮、下拉菜单容器、多级子菜单项、调色盘、分割线等
 // 严格遵循 Hover、Active、Pressed 状态反馈与主题 Token
@@ -136,7 +137,7 @@ export function ToolbarButton({
 
 export function ToolbarDivider() {
   return (
-    <div
+    <div className="nb-toolbar-divider"
       style={{
         width: 1,
         height: 16,
@@ -326,7 +327,8 @@ export function ToolbarDropdownItem({
 
   // 鼠标悬停进入（触屏补发的兼容鼠标事件忽略，子菜单改由点击切换，避免"展开即收起"）
   const handleMouseEnter = () => {
-    if (disabled || isTouchInteraction()) return;
+    // 移动端子菜单向上扩展会把叶子项推到原点击位置，禁止先由悬停展开。
+    if (disabled || IS_MOBILE_UI || isTouchInteraction()) return;
     if (closeTimeoutRef.current) {
       clearTimeout(closeTimeoutRef.current);
       closeTimeoutRef.current = null;
@@ -341,7 +343,7 @@ export function ToolbarDropdownItem({
   // 鼠标悬停离开（120ms 防抖缓冲，防止划向子菜单时瞬间关闭）
   const handleMouseLeave = () => {
     setHovered(false);
-    if (isTouchInteraction()) return;
+    if (IS_MOBILE_UI || isTouchInteraction()) return;
     if (hasSubmenu) {
       closeTimeoutRef.current = setTimeout(() => {
         setSubmenuOpen(false);
@@ -411,7 +413,7 @@ export function ToolbarDropdownItem({
       {/* 右侧指示：当前选中 Check、快捷键或子菜单箭头 */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 12 }}>
         {active && !hasSubmenu && <Check size={13} strokeWidth={2.5} color="var(--accent-500, #3b82f6)" />}
-        {shortcut && (
+        {!HIDE_SHORTCUTS && shortcut && (
           <span style={{ fontSize: 11, color: 'var(--editor-text-muted, #9ca3af)', opacity: 0.8 }}>
             {/* 与按钮提示共用平台转换，Mac 下显示 Cmd / Option。 */}
             {formatShortcut(shortcut)}

@@ -290,9 +290,11 @@ export function AddFavoriteModal() {
                   background: 'var(--editor-bg, #f8fafc)',
                   color: 'var(--editor-text-muted, #64748b)',
                   fontSize: 12,
-                  overflow: 'hidden',
+                  overflow: IS_MOBILE_UI ? 'auto' : 'hidden',
+                  maxHeight: '20dvh',
+                  overflowWrap: 'anywhere',
                   textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
+                  whiteSpace: IS_MOBILE_UI ? 'normal' : 'nowrap',
                   userSelect: 'text',
                 }}
               >

@@ -1,3 +1,4 @@
+import { HIDE_SHORTCUTS } from '../../core/platform';
 // NoteBoard 代码/纯文本编辑器（CodeMirror 6）右键菜单
 // 覆盖 txt、json、yaml、sql 等所有走 CodeEditor 的格式，选区按逻辑行扩展
 // 视觉与 Markdown 编辑器右键菜单（editor-md/EditorContextMenu.tsx）保持一致，全部取主题 CSS 变量
@@ -224,7 +225,7 @@ function MenuItem({
         <Icon size={15} color={disabled ? 'currentColor' : iconColor} />
         <span>{label}</span>
       </span>
-      {shortcut && (
+      {!HIDE_SHORTCUTS && shortcut && (
         <span style={{ fontSize: 11, color: 'var(--editor-text-muted, currentColor)', opacity: 0.7 }}>
           {shortcut}
         </span>

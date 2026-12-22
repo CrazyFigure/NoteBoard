@@ -73,6 +73,8 @@ import {
 } from '../editor-md/detailsExtension';
 import { columnsSourceSnippet, insertColumnsBlock } from '../editor-md/columnsExtension';
 import { calloutSourceBlock, calloutSourceSnippet, insertCalloutBlock } from '../editor-md/calloutExtension';
+import { selectionActions } from '../editor-md/selectionActions';
+import { showToast } from '../../stores/toastStore';
 import { convertSelectionToCodeBlock, wrapSelectionInBlock } from '../editor-md/blockConvert';
 import { alertSourceBlock, codeSourceBlock, quoteSourceBlock, wrapSourceLines } from '../editor-md/sourceBlockWrap';
 import { ALERT_KINDS, AlertMenuIcon, alertMenuLabel, type AlertKind } from '../editor-md/alertExtension';
@@ -231,6 +233,9 @@ export function MarkdownToolbar({
       return;
     }
     if (!editor) return;
+    const actions = selectionActions(editor);
+    if (actions.table) return showToast('表格内仅支持行内格式', 'info');
+    if (level !== 'paragraph' && !actions.heading) return showToast('当前选区无法整体转为标题', 'info');
     if (level === 'paragraph') {
       editor.chain().focus().setParagraph().run();
     } else {
@@ -269,6 +274,13 @@ export function MarkdownToolbar({
       return;
     }
     if (!editor) return;
+    const actions = selectionActions(editor);
+    const allowed = mark === 'code' ? actions.inline || editor.state.selection.empty && actions.style
+      : mark === 'bold' || mark === 'italic' ? actions.emphasis : actions.style;
+    if (!allowed) {
+      showToast('当前选区不支持此文字格式', 'info');
+      return;
+    }
     switch (mark) {
       case 'bold':
         editor.chain().focus().toggleBold().run();
@@ -304,6 +316,7 @@ export function MarkdownToolbar({
       return;
     }
     if (!editor) return;
+    if (selectionActions(editor).table) return showToast('表格内仅支持行内格式', 'info');
     if (type === 'bullet') editor.chain().focus().toggleBulletList().run();
     if (type === 'ordered') editor.chain().focus().toggleOrderedList().run();
     if (type === 'task') editor.chain().focus().toggleTaskList().run();
@@ -323,6 +336,7 @@ export function MarkdownToolbar({
       return;
     }
     if (!editor) return;
+    if (!selectionActions(editor).style) return showToast('当前选区不支持此文字格式', 'info');
     editor.chain().focus().toggleHighlight({ color }).run();
   };
 
@@ -346,6 +360,7 @@ export function MarkdownToolbar({
       return;
     }
     if (!editor) return;
+    if (!selectionActions(editor).color) return showToast('当前选区不支持此文字格式', 'info');
     editor.chain().focus().setMark('textColor', { color }).run();
   };
 
@@ -502,9 +517,10 @@ export function MarkdownToolbar({
     if (!editor) return;
     // 有选区时选中的多个块合并为一个代码块（逐块切换会拆成多个代码块）
     if (!editor.state.selection.empty) {
-      convertSelectionToCodeBlock(editor);
+      if (!convertSelectionToCodeBlock(editor)) showToast('请完整选择要转换的文本块，避开链接、图表和表格', 'info');
       return;
     }
+    if (selectionActions(editor).table) return showToast('表格内仅支持行内格式', 'info');
     editor.chain().focus().toggleCodeBlock().run();
   };
 
@@ -521,6 +537,7 @@ export function MarkdownToolbar({
       return;
     }
     if (!editor) return;
+    if (selectionActions(editor).table) return showToast('表格内仅支持行内格式', 'info');
     editor.chain().focus().toggleBlockquote().run();
   };
 
@@ -730,10 +747,7 @@ export function MarkdownToolbar({
     const { from, empty } = state.selection;
 
     if (empty) {
-      // 1. 无选区时：若处于标题/列表/引用等特殊块中，重置为普通段落
-      currentEditor.chain().focus().clearNodes().run();
-
-      // 2. 清除当前行内所有样式标记
+      // 清除行内样式不能移除折叠摘要、提示类型或列表层级。
       const $pos = state.doc.resolve(from);
       const start = $pos.start();
       const end = $pos.end();
@@ -743,19 +757,17 @@ export function MarkdownToolbar({
           .focus()
           .setTextSelection({ from: start, to: end })
           .unsetAllMarks()
-          .clearNodes()
           .setTextSelection(from)
           .run();
       } else {
-        currentEditor.chain().focus().unsetAllMarks().clearNodes().run();
+        currentEditor.chain().focus().unsetAllMarks().run();
       }
     } else {
-      // 存在选区：同时清除所有行内 Mark（加粗/斜体/下划线/删除线/高亮/链接等）与块级 Node（标题/列表/引用/代码块等）
+      // 存在选区：只移除行内标记，保留块结构
       currentEditor
         .chain()
         .focus()
         .unsetAllMarks()
-        .clearNodes()
         .run();
     }
   };

@@ -1,3 +1,5 @@
+import { selectionActions } from '../editor-md/selectionActions';
+import { showToast } from '../../stores/toastStore';
 // NoteBoard 多维表格多行文本的富文本编辑器
 // 基于 TipTap 提供所见即所得编辑（可视化模式），并可与 Markdown 源码互转
 // 与笔记本编辑器共用同一套扩展、序列化管线与交互（斜杠菜单、右键菜单、气泡菜单、顶部插入菜单），
@@ -328,6 +330,10 @@ export function BitableRichTextEditor({
    */
   const handleLink = useCallback(async () => {
     if (!editor || editor.isDestroyed) return;
+    if (!selectionActions(editor).link) {
+      showToast('请选择同一段内的连续文字', 'info');
+      return;
+    }
     const previous = editor.getAttributes('link').href as string | undefined;
     const url = await promptLinkUrl(previous);
     if (url === null || editor.isDestroyed) return;

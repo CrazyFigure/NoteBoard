@@ -92,7 +92,7 @@ export const ImageUploadPlaceholder = Extension.create({
  */
 function placeCursorAfterImage(tr: Transaction): boolean {
   const { selection } = tr;
-  if (!(selection instanceof NodeSelection) || selection.node.type.name !== 'image') return true;
+  if (!(selection instanceof NodeSelection) || !['inlineImage', 'image'].includes(selection.node.type.name)) return true;
   const after = selection.to;
   const next = tr.doc.nodeAt(after);
   if (next?.isTextblock) {

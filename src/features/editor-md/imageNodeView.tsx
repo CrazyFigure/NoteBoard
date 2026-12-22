@@ -39,7 +39,7 @@ import { stopReactPropagation } from '../bitable/bitableUtils';
 import { handleLinkClick, isAbsoluteLocalPath, resolveRelativeDocPath } from './linkHandler';
 import { openDocument } from '../editor-code/orchestration/openDocument';
 import { Tooltip } from '../../components/Tooltip';
-import { EnhancedImageBlockCore } from './imageCore';
+import { EnhancedImageBlockCore, InlineImageCore } from './imageCore';
 import { ImagePreviewOverlay } from '../image-viewer/ImagePreviewOverlay';
 import {
   CAN_COPY_IMAGE_FILE,
@@ -750,3 +750,10 @@ export const EnhancedImageBlock = EnhancedImageBlockCore.extend({
   }
 });
 
+
+// 共用图片操作菜单，右键拦截插件只需由块级扩展注册一次。
+export const InlineImage = InlineImageCore.extend({
+  addNodeView() {
+    return ReactNodeViewRenderer(ImageComponent);
+  },
+});

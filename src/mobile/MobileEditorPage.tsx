@@ -125,7 +125,7 @@ export function MobileEditorPage({ activeTab, activeEditor, getMarkdownEditorRea
       moreActions.push({ key: 'saveas', label: '另存为', icon: <FileOutput size={18} />, onSelect: () => void saveAs(activeTab.key, '') });
     }
     // 历史记录：已保存的可编辑文档（图片与只读查看格式不记录）
-    if (activeTab.path && !activeTab.toolKind && activeTab.kind !== 'image' && activeTab.kind !== 'preview' && activeTab.kind !== 'unsupported') {
+    if (document.documentElement.dataset.historyAvailable !== 'false' && activeTab.path && !activeTab.toolKind && activeTab.kind !== 'image' && activeTab.kind !== 'preview' && activeTab.kind !== 'unsupported') {
       moreActions.push({ key: 'history', label: '历史记录', icon: <History size={18} />, onSelect: () => openVersionHistory(activeTab.key) });
     }
     if (activeTab.path) {
@@ -146,8 +146,8 @@ export function MobileEditorPage({ activeTab, activeEditor, getMarkdownEditorRea
   let formatBar: ReactNode = null;
   if (activeTab && showFormatBar) {
     formatBar = activeTab.kind === 'markdown'
-      ? <MarkdownToolbar docKey={activeTab.key} editor={activeEditor} viewMode={activeTab.viewMode} />
-      : <CodeToolbar docKey={activeTab.key} language={activeTab.language} />;
+      ? <MarkdownToolbar compact docKey={activeTab.key} editor={activeEditor} viewMode={activeTab.viewMode} />
+      : <CodeToolbar compact docKey={activeTab.key} language={activeTab.language} />;
   }
 
   return (
@@ -176,6 +176,7 @@ export function MobileEditorPage({ activeTab, activeEditor, getMarkdownEditorRea
 
       {/* 编辑器区域：保活堆栈（id 与桌面一致，工具栏下拉据此计算可用宽度） */}
       <div id="nb-editor" className="nb-m-editor-body">
+        <SearchReplaceBar />
         <EditorStack
           tabs={tabs}
           activeKey={activeKey}
@@ -183,7 +184,6 @@ export function MobileEditorPage({ activeTab, activeEditor, getMarkdownEditorRea
           hasActiveTab={!!activeTab}
           getMarkdownEditorReadyHandler={getMarkdownEditorReadyHandler}
         />
-        <SearchReplaceBar />
       </div>
 
       {/* 底部格式栏：横向滚动；随键盘弹起贴住键盘上沿（interactive-widget=resizes-content） */}

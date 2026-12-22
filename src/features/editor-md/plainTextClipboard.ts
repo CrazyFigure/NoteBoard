@@ -73,7 +73,7 @@ export function serializeSelectionPlainText(editor: Editor): string {
     // 属性型节点没有 textContent，需要逐类提取可读内容，避免静默丢失。
     if (name === 'hardBreak') return '\n';
     if (name === 'wikiLink') return wikiLinkLabel(parseWikiLinkInner(String(attrs.inner ?? '')));
-    if (name === 'image' || name === 'imageBlock') return String(attrs.alt || attrs.title || attrs.src || '');
+    if (name === 'image' || name === 'inlineImage' || name === 'imageBlock') return String(attrs.alt || attrs.title || attrs.src || '');
     if (name === 'mathInline' || name === 'mathBlock') return String(attrs.latex ?? '');
     if (['mermaidBlock', 'plantumlBlock', 'infographicBlock'].includes(name)) return String(attrs.code ?? '');
     if (name === 'mindmapBlock') return mindmapPlainText(String(attrs.code ?? ''));

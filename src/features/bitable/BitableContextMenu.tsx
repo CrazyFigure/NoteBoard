@@ -1,3 +1,4 @@
+import { HIDE_SHORTCUTS } from '../../core/platform';
 // NoteBoard 多维表格单元格右键菜单（表格视图 / 甘特视图共用）
 // 1) 主菜单按实测尺寸做视口越界防护：指针右侧/下方放不下时翻到左侧/上方，仍放不下再夹进视口
 // 2) 支持二级子菜单：贴触发项右侧展开，右侧不足翻到左侧；两侧都放不下（手机窄屏）时改在触发项下方展开
@@ -206,7 +207,7 @@ export function BitableContextMenu({ x, y, entries, menuRef, onClose }: BitableC
     >
       {item.icon}
       <span style={{ flex: 1, whiteSpace: 'nowrap' }}>{item.label}</span>
-      {item.shortcut && <span style={{ fontSize: 10, opacity: 0.5, marginLeft: 12 }}>{item.shortcut}</span>}
+      {!HIDE_SHORTCUTS && item.shortcut && <span style={{ fontSize: 10, opacity: 0.5, marginLeft: 12 }}>{item.shortcut}</span>}
     </button>
   );
 

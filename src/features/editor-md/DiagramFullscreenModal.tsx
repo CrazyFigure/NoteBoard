@@ -366,7 +366,7 @@ export function DiagramFullscreenModal({
           userSelect: 'none',
         }}
       >
-        {formatShortcut('拖动平移 · Ctrl + 滚轮缩放 · 双击复位')}
+        {formatShortcut('拖动平移 · Ctrl + 滚轮缩放 · 双击复位', '拖动平移 · 双击复位')}
       </div>
     </div>,
     document.body,

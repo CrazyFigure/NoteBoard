@@ -42,3 +42,7 @@ export const IS_MOBILE_UI: boolean = IS_NATIVE_MOBILE
   // 仅网页依据访问设备宽度选择移动外壳，原生 Windows 缩窄窗口仍保持原有桌面布局。
   || IS_WEB && typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches
   || readForceMobileFlag();
+
+// 与移动外壳同时确定提示策略。按短边区分手机和平板，旋转、软键盘弹出不会改变提示或热键注册。
+export const HIDE_SHORTCUTS = IS_MOBILE_UI && typeof window !== 'undefined' &&
+  Math.min(window.innerWidth, window.innerHeight) < 600;

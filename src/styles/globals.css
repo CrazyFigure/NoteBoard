@@ -6897,3 +6897,7 @@ button.nb-callout-icon:active {
 .nb-context-menu .nb-text-select:active {
   background: var(--toolbar-active, rgba(125, 125, 125, 0.2)) !important;
 }
+
+/* 选区不支持某一整组动作时折叠相邻和尾部分隔线。 */
+.nb-context-menu .nb-menu-separator:has(+ .nb-menu-separator),
+.nb-context-menu .nb-menu-separator:last-child { display: none; }

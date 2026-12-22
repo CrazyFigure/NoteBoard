@@ -1312,13 +1312,25 @@ export function BitableGanttView({
     [todayX, leftPaneWidth],
   );
 
-  // 首次进入自动定位到「今天」，避免长周期任务把视图拖到几个月之前
+  // 手机初始仅能看见几天。今天附近没有任务时定位第一条进度条，仍可随时回到今天。
+  const firstBar = barsByRow.values().next().value;
+  const locateFirst = (behavior: ScrollBehavior) => {
+    const el = scrollRef.current;
+    if (!el || !firstBar) return;
+    const left = Math.max(0, firstBar.aStart * dayWidth - dayWidth);
+    if (behavior === 'smooth') el.scrollTo({ left, behavior });
+    else el.scrollLeft = left;
+  };
   const autoScrolledRef = useRef(false);
   useEffect(() => {
-    if (autoScrolledRef.current || todayX === null) return;
+    if (autoScrolledRef.current || !scrollRef.current?.clientWidth) return;
     autoScrolledRef.current = true;
-    centerOnToday('auto');
-  }, [todayX, centerOnToday]);
+    const half = Math.max(0, scrollRef.current.clientWidth - leftPaneWidth) / 2;
+    if (viewportWidth !== null && firstBar && (todayX === null ||
+      !Array.from(barsByRow.values()).some(bar => bar.aStart * dayWidth < todayX + half && (bar.aEnd + 1) * dayWidth > todayX - half))) {
+      locateFirst('auto');
+    } else centerOnToday('auto');
+  }, [todayX, centerOnToday, viewportWidth, barsByRow, dayWidth, leftPaneWidth]);
 
   const scrollToToday = () => centerOnToday('smooth');
 
@@ -1628,6 +1640,9 @@ export function BitableGanttView({
               );
             })}
           </div>
+          {viewportWidth !== null && firstBar && (
+            <button type="button" className="nb-bitable-btn-secondary" onClick={() => locateFirst('smooth')}>首条任务</button>
+          )}
           <button
             type="button"
             className="nb-bitable-btn-secondary"
@@ -2924,7 +2939,7 @@ export function BitableGanttView({
                 } catch {
                   // 读取剪贴板被拒绝时退回快捷键方式
                 }
-                showToast(formatShortcut('请使用快捷键 Ctrl+V 粘贴'));
+                showToast(formatShortcut('请使用快捷键 Ctrl+V 粘贴', '无法读取剪贴板，请检查粘贴权限'));
               },
             },
             {

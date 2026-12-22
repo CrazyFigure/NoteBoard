@@ -1,3 +1,4 @@
+import { HIDE_SHORTCUTS } from '../../core/platform';
 // 设置中心的栏目元数据与设置搜索索引
 // 页名、栏目可见性与可搜索设置项集中在此维护；每个条目的 id 对应页面上的 data-setting-id 锚点，
 // 修改设置页布局时需同步本文件（test/components/settingsSearch.test.tsx 会校验锚点一致性）。
@@ -40,8 +41,8 @@ export function isTabVisible(tab: TabType): boolean {
     case 'account': return SHOW_ACCOUNT();
     case 'users': return SHOW_ACCOUNT() && isAdmin();
     case 'sync': return SHOW_SYNC();
-    // 移动端没有物理键盘快捷键
-    case 'shortcuts': return !IS_MOBILE_UI;
+    // 小屏移动端不显示快捷键
+    case 'shortcuts': return !HIDE_SHORTCUTS;
     default: return true;
   }
 }

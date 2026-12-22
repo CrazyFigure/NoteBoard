@@ -63,7 +63,8 @@ function startSelection(root: HTMLElement, x: number, y: number) {
 }
 
 /** 鼠标右键即时处理。触屏保留系统选词和拖柄，只延迟自绘菜单，不打断原生焦点。 */
-export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition) => void) {
+export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition, target: Element) => void,
+  isObject?: (target: Element) => boolean) {
   const [position, setPosition] = useState<TextMenuPosition | null>(null);
   // 部分内核将轻点已选文字合成为鼠标菜单事件，记录最近一次轻点以识别它。
   const lastTap = useRef(-Infinity);
@@ -84,7 +85,8 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition)
     close();
     const editable = target.closest<HTMLElement>('.ProseMirror, .cm-content');
     if (!enabled || !editable || event.touches.length !== 1 ||
-        target.closest('input,textarea,select,[contenteditable="false"]')) return;
+        target.closest('input,textarea,select,button') ||
+        (target.closest('[contenteditable="false"]') && !isObject?.(target))) return;
 
     const root = editable;
     // 保存固定的节点和偏移，避免编辑器重绘选区时实时 Range 被挪到行首。
@@ -119,7 +121,7 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition)
       timer = window.setTimeout(() => {
         if (!root.isConnected) return close();
         const point = touchPosition(root, x, y);
-        prepare(point);
+        prepare(point, target);
         setPosition(point);
       }, SETTLE_MS);
     }
@@ -136,7 +138,8 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition)
         }
         // 尚未聚焦时直接禁止唤起，兼容没有 VirtualKeyboard API 的 WebView。
         root.setAttribute('inputmode', 'none');
-        anchor = startSelection(root, x, y);
+        // 原子节点没有可拖选的文字，松手后由富文本内核选中整个对象。
+        if (!isObject?.(target)) anchor = startSelection(root, x, y);
       }
       settle();
     }
@@ -206,7 +209,7 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition)
     if ((event.nativeEvent as PointerEvent).pointerType === 'touch' ||
         (event.button !== 2 && performance.now() - lastTap.current < SETTLE_MS)) return;
     const point = { x: event.clientX, y: event.clientY };
-    prepare(point);
+    prepare(point, event.target as Element);
     setPosition(point);
   }
 

@@ -210,6 +210,11 @@ describe('图表源码选区、块级调高与全屏/分屏预览缩放', () => 
         await act(async () => btn.click());
       }
 
+      // 图表源码框在下一帧聚焦，先完成这一步再双击公式，避免延迟聚焦触发公式失焦提交。
+      await act(async () => {
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      });
+
       const mathWrapper = Array.from(host.querySelectorAll('span'))
         .find((el) => el.textContent === 'E = mc^2')
         ?.closest('[data-node-view-wrapper]');

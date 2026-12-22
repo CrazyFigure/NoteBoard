@@ -244,3 +244,11 @@ export const EnhancedImageBlockCore = Node.create({
   // 图片地址、替代文字和标题已按各自语法转义，全文正文清理不得再次解释它们。
   renderMarkdown: (node) => emitRawSegment(wrapImageLink(renderImageMarkdown(node.attrs ?? {}), node.attrs ?? {}))
 });
+
+// 混排图片共享尺寸、链接和 Markdown 输出。HTML 粘贴和独立图片仍由原块级扩展接管。
+export const InlineImageCore = EnhancedImageBlockCore.extend({
+  name: 'inlineImage',
+  group: 'inline',
+  inline: true,
+  parseHTML: () => [],
+});

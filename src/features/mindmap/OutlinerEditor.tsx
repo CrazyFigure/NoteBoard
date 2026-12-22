@@ -38,7 +38,7 @@ import { MindmapFileLink } from './MindmapFileLink';
 import { openFileLink, pickFileLinks } from './mindmapFileLinks';
 import { appendWithLimit, getNodeFiles, getNodeImages, MAX_NODE_FILES, MAX_NODE_IMAGES } from './mindmapAttachments';
 import { showToast } from '../../stores/toastStore';
-import { IS_MOBILE_UI } from '../../core/platform';
+import { HIDE_SHORTCUTS, IS_MOBILE_UI } from '../../core/platform';
 import { adjustMarksForTextChange, restoreLineBreaks, toSingleLineText } from './mindmapRichText';
 import { Tooltip } from '../../components/Tooltip';
 import type { MindmapSearchHighlight } from './mindmapSearch';
@@ -794,6 +794,7 @@ export function OutlinerEditor({ root, onChange, searchHighlight, docKey }: Outl
                 else rowRefs.current.delete(item.node.id);
               }}
               className="nb-outliner-row"
+              data-active={activeNodeId === item.node.id || undefined}
               onFocusCapture={() => setActiveNodeId(item.node.id)}
               style={{
                 display: 'flex',
@@ -867,7 +868,7 @@ export function OutlinerEditor({ root, onChange, searchHighlight, docKey }: Outl
               )}
 
               {/* 节点主行 */}
-              <div
+              <div className="nb-outline-main"
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -1029,7 +1030,7 @@ export function OutlinerEditor({ root, onChange, searchHighlight, docKey }: Outl
                   className="nb-outliner-title"
                   // 单行输入框：导图中的节点内换行显示为空格，编辑时未改动处的换行保留
                   value={toSingleLineText(item.node.text)}
-                  placeholder={isRoot ? '输入中心主题' : isSummaryRow ? '输入概要 (Enter 添加子要点)' : '输入大纲要点 (按 Enter 换行，Shift+Enter 添加备注)'}
+                  placeholder={isRoot ? '输入中心主题' : HIDE_SHORTCUTS ? (isSummaryRow ? '输入概要' : '输入大纲要点') : isSummaryRow ? '输入概要 (Enter 添加子要点)' : '输入大纲要点 (按 Enter 换行，Shift+Enter 添加备注)'}
                   onChange={(e) => handleTextChange(item.node.id, restoreLineBreaks(item.node.text, e.target.value))}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
@@ -1141,7 +1142,7 @@ export function OutlinerEditor({ root, onChange, searchHighlight, docKey }: Outl
                         }
                         focusNoteTargetIdRef.current = item.node.id;
                       }}
-                      aria-label="添加/编辑备注 (Shift+Enter)"
+                      aria-label={formatShortcut('添加/编辑备注 (Shift+Enter)')}
                       style={{
                         background: 'transparent',
                         border: '1px solid transparent',
@@ -1238,7 +1239,7 @@ export function OutlinerEditor({ root, onChange, searchHighlight, docKey }: Outl
                     <button
                       type="button"
                       onClick={() => handleEnterKey(item)}
-                      aria-label={isSummaryRow ? '添加子要点 (Enter)' : '添加同级要点 (Enter)'}
+                      aria-label={formatShortcut(isSummaryRow ? '添加子要点 (Enter)' : '添加同级要点 (Enter)')}
                       style={{
                         background: 'transparent',
                         border: '1px solid transparent',
@@ -1351,7 +1352,7 @@ export function OutlinerEditor({ root, onChange, searchHighlight, docKey }: Outl
                         }}
                         rows={Math.min(6, (item.node.note?.split('\n').length || 1))}
                         value={item.node.note || ''}
-                        placeholder={formatShortcut('添加备注 (支持多行文字，直接按 Ctrl+V 粘贴图片)')}
+                        placeholder={HIDE_SHORTCUTS ? '添加备注（支持多行文字和图片）' : formatShortcut('添加备注 (支持多行文字，直接按 Ctrl+V 粘贴图片)')}
                         onChange={(e) => handleNoteChange(item.node.id, e.target.value)}
                         onPaste={(e) => handlePasteInNote(e, item.node.id)}
                         onKeyDown={(e) => {
@@ -1500,7 +1501,7 @@ export function OutlinerEditor({ root, onChange, searchHighlight, docKey }: Outl
       {deleteConfirm && (
         <MindmapConfirmDialog
           title={deleteConfirm.item.summary ? '删除概要' : '删除要点'}
-          message={formatShortcut(`该${deleteConfirm.item.summary ? '概要' : '要点'}下还有 ${deleteConfirm.descendantCount} 个子要点，将一并删除。删除后可用 Ctrl+Z 撤销。`)}
+          message={`该${deleteConfirm.item.summary ? '概要' : '要点'}下还有 ${deleteConfirm.descendantCount} 个子要点，将一并删除。${formatShortcut('删除后可用 Ctrl+Z 撤销。', '删除后可撤销。')}`}
           confirmLabel="删除"
           onCancel={() => setDeleteConfirm(null)}
           onConfirm={() => {

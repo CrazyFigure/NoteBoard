@@ -1,3 +1,4 @@
+import { HIDE_SHORTCUTS } from '../../core/platform';
 // NoteBoard 设置中心模态弹窗
 // 通用 / 外观 / 排版与字体 / 编辑器 / 文件与保存 / 同步与备份 / 历史记录 / 插件和字体 / 快捷键 / 关于，左栏顶部提供设置搜索
 // 页名与搜索索引见 settingsSearchIndex.ts；详见 docs/06-主题与设计规范.md 及 docs/07-UI布局与交互规范.md
@@ -30,7 +31,7 @@ import type { ExplorerOpenMode, HtmlOpenMode, TitleBarButtons } from '../../core
 import { AndroidDirectoryField } from '../../mobile/AndroidDirectory';
 import { IS_MOBILE_UI, IS_WEB, TARGET_PLATFORM } from '../../core/platform';
 // 栏目元数据与设置搜索索引
-import { SHOW_ACCOUNT, SHOW_SYNC, SUPPORTS_SYSTEM_INTEGRATION, TAB_LABELS, searchSettings, type SettingsSearchEntry, type TabType } from './settingsSearchIndex';
+import { SHOW_ACCOUNT, SHOW_SYNC, SUPPORTS_SYSTEM_INTEGRATION, TAB_LABELS, isTabVisible, searchSettings, type SettingsSearchEntry, type TabType } from './settingsSearchIndex';
 import { GlobalShortcutRecorder } from './GlobalShortcutRecorder';
 import { formatShortcut, REPLACE_SHORTCUT } from '../../core/shortcuts';
 // 设置窗口已在 App 中按需加载；同步面板及样式随窗口就绪，避免首次切换先显示加载占位。
@@ -318,6 +319,16 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               onChange={setSearchQuery}
               onSubmit={() => { if (searchResults[0]) jumpToSetting(searchResults[0]); }}
             />
+            {/* 手机用系统选择器一次列出全部分类，不依赖横滑才能发现末尾栏目。 */}
+            {HIDE_SHORTCUTS && (
+              <select aria-label="设置分类" className="nb-m-settings-sections" value={shownTab ?? ''}
+                onChange={event => { setSearchQuery(''); setActiveTab(event.target.value as TabType); }}>
+                {searching && <option value="" disabled>搜索结果</option>}
+                {(Object.keys(TAB_LABELS) as TabType[]).filter(isTabVisible).map(tab => (
+                  <option key={tab} value={tab}>{TAB_LABELS[tab]}</option>
+                ))}
+              </select>
+            )}
             <div
               className="nb-settings-nav"
               style={{
@@ -347,8 +358,8 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               {renderNavBtn('history', <History size={15} />)}
               {/* 插件管理在桌面、移动与网页端使用相同入口。 */}
               {renderNavBtn('plugins', <LayoutTemplate size={15} />)}
-              {/* 移动端没有物理键盘快捷键，隐藏该分组 */}
-              {!IS_MOBILE_UI && renderNavBtn('shortcuts', <Keyboard size={15} />)}
+              {/* 小屏移动端不显示快捷键，隐藏该分组 */}
+              {!HIDE_SHORTCUTS && renderNavBtn('shortcuts', <Keyboard size={15} />)}
               {renderNavBtn('about', <Info size={15} />)}
             </div>
           </div>
@@ -675,7 +686,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                       <FileCode size={15} color="var(--accent-strong)" />
                       <span>代码与纯文本排版 (.sql / .txt / .json / 代码块)</span>
                     </div>
-                    <span style={{ fontSize: 11, color: 'var(--editor-text-muted)' }}>支持 Ctrl + 滚轮 快速缩放</span>
+                    <span style={{ fontSize: 11, color: 'var(--editor-text-muted)' }}>{!HIDE_SHORTCUTS && '支持 Ctrl + 滚轮 快速缩放'}</span>
                   </div>
 
                   {/* 代码等宽中西双字体配置 */}
@@ -1048,7 +1059,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                   <SettingsToggleRow
                     settingId="columnEdit"
                     title="列编辑模式"
-                    description={`${formatShortcut('Alt')} + 拖动或中键拖动，多行同时编辑`}
+                    description={HIDE_SHORTCUTS ? '多行同时编辑' : `${formatShortcut('Alt')} + 拖动或中键拖动，多行同时编辑`}
                     checked={settings.editor.enableColumnEdit !== false}
                     onChange={(checked) => setEditor({ enableColumnEdit: checked })}
                   />
@@ -1070,7 +1081,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                     settingId="insertSpaces"
                     compact
                     title="空格代替 Tab"
-                    description="按下 Tab 键时插入对应数量的空格"
+                    description={HIDE_SHORTCUTS ? '缩进时插入对应数量的空格' : '按下 Tab 键时插入对应数量的空格'}
                     checked={settings.editor.insertSpaces}
                     onChange={(checked) => setEditor({ insertSpaces: checked })}
                   />
@@ -1161,7 +1172,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                     <div>
                       <div>Markdown 复制格式</div>
                       <div style={{ fontSize: 11, color: 'var(--editor-text-muted)' }}>
-                        {formatShortcut('可视化模式 Ctrl+C 的复制格式，Ctrl+Shift+C 复制为另一种')}
+                        {formatShortcut('可视化模式 Ctrl+C 的复制格式，Ctrl+Shift+C 复制为另一种', '可视化模式默认复制格式')}
                       </div>
                     </div>
                     <SettingsSelect
@@ -1506,7 +1517,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                   <SettingsToggleRow
                     settingId="restoreSession"
                     title="保留最近文件"
-                    description="默认开启；启动时自动恢复到 Tab 栏，当前页面仍显示 Home"
+                    description={IS_MOBILE_UI ? '启动时将最近文件恢复到“已打开”，首页仍显示文件列表' : '默认开启；启动时自动恢复到 Tab 栏，当前页面仍显示 Home'}
                     ariaLabel="保留最近文件"
                     checked={settings.file.restoreSession ?? true}
                     onChange={(checked) => setFile({ restoreSession: checked })}

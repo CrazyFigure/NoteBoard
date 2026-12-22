@@ -35,6 +35,8 @@ vi.mock('@codemirror/view', async (original) => {
   return { ...actual, EditorView: FakeView as unknown as typeof actual.EditorView };
 });
 // CM State 也替身（真实 EditorState.create 会校验扩展集——FakeView 的静态替身不满足）
+// 源码优先测试只模拟编辑器生命周期，不初始化列编辑的 StateField 与视图插件。
+vi.mock('@/features/editor-code/columnEdit', () => ({ columnClipboardText: () => null, pasteIntoSelection: vi.fn() }));
 vi.mock('@codemirror/state', () => ({
   Text: { of(parts: unknown[]) { return { toString: () => parts.join('') }; } },
   EditorState: {

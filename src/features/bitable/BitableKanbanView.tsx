@@ -1,3 +1,4 @@
+import { IS_MOBILE_UI } from '../../core/platform';
 // NoteBoard 多维表格看板视图 (Kanban View)
 // 按单选分组字段（如状态、优先级）自动分列泳道，支持卡片流转与泳道内快速新增
 
@@ -389,6 +390,14 @@ export function BitableKanbanView({
           fontSize: 12,
         }}
       >
+        {/* 复用拖动排序维护的泳道引用，直接跳到选择的分组。 */}
+        {IS_MOBILE_UI && lanes.length > 1 && (
+          <select aria-label="跳转分组" className="nb-m-lane-picker" value=""
+            onChange={event => laneRefs.current.get(event.target.value)?.scrollIntoView({ inline: 'start', block: 'nearest' })}>
+            <option disabled value="">跳转分组</option>
+            {lanes.map(lane => <option key={lane.id} value={lane.id}>{lane.label}</option>)}
+          </select>
+        )}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--editor-text-muted, #64748b)' }}>
           <SlidersHorizontal size={13} />
           <span>分组依据</span>

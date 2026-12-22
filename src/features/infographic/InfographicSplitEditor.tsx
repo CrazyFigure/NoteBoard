@@ -114,14 +114,14 @@ export function InfographicSplitEditor({ docKey }: InfographicSplitEditorProps) 
       contentHeight: content.offsetHeight,
       viewportWidth: vp.clientWidth,
       viewportHeight: vp.clientHeight,
-      paddingX: 28,
-      paddingY: 28,
+      paddingX: hideSplit ? 6 : 28,
+      paddingY: hideSplit ? 8 : 28,
       minScale: SPLIT_MIN_ZOOM,
       maxFitScale: INFOGRAPHIC_MAX_FIT_ZOOM,
     });
     setZoom(nextZoom);
     setPan({ x: 0, y: 0 });
-  }, [setPan, setZoom]);
+  }, [hideSplit, setPan, setZoom]);
 
   const handleResetView = useCallback(() => {
     autoFitRef.current = true;
@@ -693,7 +693,7 @@ export function InfographicSplitEditor({ docKey }: InfographicSplitEditorProps) 
                 userSelect: 'none',
               }}
             >
-              <div ref={setPreviewEl} style={{ width: CANVAS_BASE_WIDTH, padding: compactToolbar ? 12 : 16 }}>
+              <div ref={setPreviewEl} style={{ width: hideSplit ? 480 : CANVAS_BASE_WIDTH, padding: hideSplit ? 6 : compactToolbar ? 12 : 16 }}>
                 <InfographicRenderer data={data} />
               </div>
             </div>

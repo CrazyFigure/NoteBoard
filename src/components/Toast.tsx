@@ -15,7 +15,7 @@ export function ToastContainer() {
     <div
       style={{
         position: 'fixed',
-        top: 48,
+        top: 'var(--nb-toast-top, 48px)',
         left: '50%',
         transform: 'translateX(-50%)',
         // 需高于大图预览（100006）、多维表格长文本弹层（100002）与全局输入弹窗（100010），

@@ -85,8 +85,26 @@ describe('转为容器块', () => {
     expect(serializeMarkdown(editor)).toBe('<details>\n<summary>标题</summary>\n\n甲\n\n乙\n\n</details>');
   });
 
-  it('列表项首段无法直接包裹时，向外包裹整个列表', () => {
-    load('- 苹果\n- 香蕉', '苹果');
+  it('局部选择不应扩大到相邻列表项', () => {
+    load('- 苹果\n- 香蕉', '苹');
+    expect(wrapSelectionInBlock(editor, 'githubAlert', { kind: 'note' })).toBe(false);
+    expect(convertSelectionToCodeBlock(editor)).toBe(false);
+    expect(serializeMarkdown(editor)).toBe('- 苹果\n- 香蕉');
+  });
+
+  it.each([
+    ['前文', '苹果'],
+    ['香蕉', '后文'],
+  ])('跨列表边界 %s 到 %s 不带上其他列表项', (start, end) => {
+    load('前文\n\n- 苹果\n- 香蕉\n\n后文', start, end);
+    const before = editor.getJSON();
+    expect(convertSelectionToCodeBlock(editor)).toBe(false);
+    expect(wrapSelectionInBlock(editor, 'githubAlert', { kind: 'note' })).toBe(false);
+    expect(editor.getJSON()).toEqual(before);
+  });
+
+  it('完整选中列表才允许整体包裹', () => {
+    load('- 苹果\n- 香蕉', '苹果', '香蕉');
     expect(wrapSelectionInBlock(editor, 'githubAlert', { kind: 'note' })).toBe(true);
     const first = editor.state.doc.firstChild;
     expect(first?.type.name).toBe('githubAlert');

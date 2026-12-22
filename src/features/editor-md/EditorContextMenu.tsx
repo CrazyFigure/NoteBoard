@@ -13,6 +13,9 @@ import { ALTERNATE_COPY_SHORTCUT, copySelectionAs, getAlternateCopyFormat, paste
 import { DEFAULT_DETAILS_SUMMARY, insertDetailsContent, requestDetailsSummaryFocus } from './detailsExtension';
 import { insertColumnsBlock } from './columnsExtension';
 import { insertCalloutBlock } from './calloutExtension';
+import { ContextActions } from './ContextActions';
+import { IS_MOBILE_UI } from '../../core/platform';
+import { selectionActions } from './selectionActions';
 import { convertSelectionToCodeBlock, wrapSelectionInBlock } from './blockConvert';
 import { ALERT_KINDS, AlertMenuIcon, alertMenuLabel } from './alertExtension';
 import { CALLOUT_PRESETS, CalloutPresetIcon } from './calloutPickers';
@@ -79,6 +82,7 @@ import {
 import { formatShortcut } from '../../core/shortcuts';
 
 interface EditorContextMenuProps {
+  docKey?: string;
   editor: Editor;
   position: TextMenuPosition | null;
   hasSelection: boolean;
@@ -144,6 +148,7 @@ const TEXT_FORMAT_ITEMS: Array<{
 ];
 
 export function EditorContextMenu({
+  docKey,
   editor,
   position,
   hasSelection: initialSelection,
@@ -155,8 +160,9 @@ export function EditorContextMenu({
   const { $from, $to } = selection;
   const expand = selection instanceof TextSelection && $from.sameParent($to) &&
     ($from.parentOffset !== 0 || $to.parentOffset !== $to.parent.content.size);
-  const [expanded, setExpanded] = useState(false);
-  const hasSelection = expanded || initialSelection;
+  const actions = selectionActions(editor);
+  const [expanded, setExpanded] = useState(0);
+  const hasSelection = expanded > 0 ? !selection.empty : initialSelection;
   const menuRef = useRef<HTMLDivElement>(null);
   // 二级子菜单容器引用，防止全局 mousedown 误判为点击外部而关闭
   const submenuRef = useRef<HTMLDivElement>(null);
@@ -200,7 +206,7 @@ export function EditorContextMenu({
     if (!position || !el) return;
     const maxTop = window.innerHeight - el.offsetHeight - 8;
     setMenuTop(Math.max(40, Math.min(position.y, maxTop)));
-  }, [position, hasSelection]);
+  }, [position, hasSelection, expanded]);
 
   useEffect(() => {
     if (!position) return;
@@ -259,6 +265,7 @@ export function EditorContextMenu({
 
   // 打开二级子菜单并计算位置
   const handleOpenSubmenu = (submenuKey: string, e: React.MouseEvent<HTMLButtonElement>) => {
+    if (IS_MOBILE_UI && e.type === 'mouseenter') return;
     const rect = e.currentTarget.getBoundingClientRect();
     const viewportWidth = window.innerWidth;
     // 表情面板为 8 列网格，比普通列表子菜单宽
@@ -276,8 +283,8 @@ export function EditorContextMenu({
     setActiveSubmenu(submenuKey);
   };
 
-  // 两种菜单都在“粘贴”下面提供另一种格式的复制（与 Ctrl+C 互补）：默认带格式时为纯文本复制，
-  // 设置为纯文本时改为带格式复制；嵌入式编辑器不受设置影响，始终为纯文本复制。没有选区时禁用，避免误复制整篇。
+  // 有选区时在“粘贴”下面提供另一种格式的复制（与 Ctrl+C 互补）：默认带格式时为纯文本复制，
+  // 设置为纯文本时改为带格式复制；嵌入式编辑器不受设置影响，始终为纯文本复制。没有选区时隐藏，避免误复制整篇。
   const alternateCopyLabel = alternateCopyFormat === 'plain' ? '纯文本复制' : '带格式复制';
   const AlternateCopyIcon = alternateCopyFormat === 'plain' ? ClipboardType : ClipboardCopy;
   const alternateCopyButton = (
@@ -317,7 +324,8 @@ export function EditorContextMenu({
       onClick={() => {
         if (expand) editor.commands.setTextSelection({ from: $from.start(), to: $from.end() });
         else editor.commands.selectAll();
-        setExpanded(true);
+        setActiveSubmenu(null);
+        setExpanded(count => count + 1);
       }}
     >
       <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -359,6 +367,7 @@ export function EditorContextMenu({
           // ── 模式 A：选中文本时的格式化与编辑菜单（剪切复制置顶） ──
           <div className="nb-selection-actions">
             {/* ── 剪贴板操作组（置顶） ── */}
+            {editor.isEditable && (<>
             <button
               type="button"
               style={btnStyle}
@@ -377,6 +386,7 @@ export function EditorContextMenu({
                 <span>{formatShortcut('剪切 (Ctrl+X)')}</span>
               </div>
             </button>
+            </>)}
 
             <button
               type="button"
@@ -397,6 +407,7 @@ export function EditorContextMenu({
               </div>
             </button>
 
+            {editor.isEditable && (<>
             <button
               type="button"
               style={btnStyle}
@@ -415,13 +426,17 @@ export function EditorContextMenu({
                 <span>{formatShortcut('粘贴 (Ctrl+V)')}</span>
               </div>
             </button>
+            </>)}
 
             {alternateCopyButton}
             {selectButton}
+            <ContextActions editor={editor} docKey={docKey} actions={actions} onClose={onClose} style={btnStyle} />
 
-            <div style={dividerStyle} />
+            {editor.isEditable && (<>
+            <div className="nb-menu-separator" style={dividerStyle} />
 
             {/* ── 文本格式化组 ── */}
+            {actions.align && (canSetBlockAlign(editor) || canChangeBlockIndent(editor, 1) || canChangeBlockIndent(editor, -1)) && (<>
             {/* ── 缩进和对齐 (带对齐 / 缩进二级子菜单) ── */}
             <button
               type="button"
@@ -442,6 +457,8 @@ export function EditorContextMenu({
               <ChevronRight size={14} style={{ opacity: 0.6 }} />
             </button>
 
+            </>)}
+            {actions.style && (<>
             {/* ── 文字格式 (加粗 / 斜体 / 下划线 / 删除线，二级子菜单) ── */}
             <button
               type="button"
@@ -461,7 +478,9 @@ export function EditorContextMenu({
               </div>
               <ChevronRight size={14} style={{ opacity: 0.6 }} />
             </button>
+            </>)}
 
+            {actions.inline && (<>
             <button
               type="button"
               style={btnStyle}
@@ -477,10 +496,12 @@ export function EditorContextMenu({
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Code size={15} />
-                <span>行内代码</span>
+                <span>{editor.isActive('code') ? '取消行内代码' : '行内代码'}</span>
               </div>
             </button>
 
+            </>)}
+            {actions.color && (<>
             {/* ── 字体颜色 (带颜色二级子菜单) ── */}
             <button
               type="button"
@@ -501,6 +522,8 @@ export function EditorContextMenu({
               <ChevronRight size={14} style={{ opacity: 0.6 }} />
             </button>
 
+            </>)}
+            {actions.style && (<>
             {/* ── 文本高亮 (带多色二级子菜单) ── */}
             <button
               type="button"
@@ -521,8 +544,10 @@ export function EditorContextMenu({
               <ChevronRight size={14} style={{ opacity: 0.6 }} />
             </button>
 
-            <div style={dividerStyle} />
+            </>)}
+            <div className="nb-menu-separator" style={dividerStyle} />
 
+            {actions.heading && (<>
             {/* ── 转为标题 (带 H1~H6 二级子菜单) ── */}
             <button
               type="button"
@@ -543,6 +568,8 @@ export function EditorContextMenu({
               <ChevronRight size={14} style={{ opacity: 0.6 }} />
             </button>
 
+            </>)}
+            {actions.convert && (<>
             {/* ── 转为代码块（多个段落合并为一个代码块，每段一行） ── */}
             <button
               type="button"
@@ -559,10 +586,12 @@ export function EditorContextMenu({
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <FileCode size={15} color="var(--accent-strong, #6366f1)" />
-                <span>转为代码块</span>
+                <span>{actions.code ? '转为正文' : '转为代码块'}</span>
               </div>
             </button>
 
+            </>)}
+            {actions.alert && (<>
             {/* ── 转为 GitHub 提示块 (带类型二级子菜单) ── */}
             <button
               type="button"
@@ -578,11 +607,13 @@ export function EditorContextMenu({
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Boxes size={15} color="#3b82f6" />
-                <span>转为 GitHub 提示块</span>
+                <span>{actions.inside('githubAlert') ? '更改提示类型' : '转为 GitHub 提示块'}</span>
               </div>
               <ChevronRight size={14} style={{ opacity: 0.6 }} />
             </button>
 
+            </>)}
+            {actions.callout && (<>
             {/* ── 转为高亮块 (带预设二级子菜单) ── */}
             <button
               type="button"
@@ -598,11 +629,13 @@ export function EditorContextMenu({
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Highlighter size={15} color="#8b5cf6" />
-                <span>转为高亮块</span>
+                <span>{actions.inside('calloutBlock') ? '更改高亮块样式' : '转为高亮块'}</span>
               </div>
               <ChevronRight size={14} style={{ opacity: 0.6 }} />
             </button>
+            </>)}
 
+            {actions.quote && (<>
             <button
               type="button"
               style={btnStyle}
@@ -618,10 +651,12 @@ export function EditorContextMenu({
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Quote size={15} />
-                <span>转为引用块</span>
+                <span>{actions.inside('blockquote') ? '取消引用' : '转为引用块'}</span>
               </div>
             </button>
 
+            </>)}
+            {actions.details && (<>
             {/* ── 转为折叠块（选中内容作为折叠正文，随后聚焦标题输入框） ── */}
             <button
               type="button"
@@ -643,8 +678,10 @@ export function EditorContextMenu({
               </div>
             </button>
 
-            <div style={dividerStyle} />
+            </>)}
+            <div className="nb-menu-separator" style={dividerStyle} />
 
+            {actions.link && (<>
             {/* ── 超链接 ── */}
             <button
               type="button"
@@ -673,16 +710,18 @@ export function EditorContextMenu({
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Link size={15} />
-                <span>{formatShortcut('超链接 (Ctrl+K)')}</span>
+                <span>{formatShortcut(editor.isActive('link') ? '编辑超链接 (Ctrl+K)' : '超链接 (Ctrl+K)')}</span>
               </div>
             </button>
+            </>)}
 
+            {actions.marked && !actions.object && (<>
             <button
               type="button"
               style={btnStyle}
               onClick={() => {
                 onClose();
-                editor.chain().focus().unsetAllMarks().clearNodes().run();
+                editor.chain().focus().unsetAllMarks().run();
               }}
               onMouseEnter={(e) => {
                 setActiveSubmenu(null);
@@ -692,14 +731,17 @@ export function EditorContextMenu({
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <RemoveFormatting size={15} color="#ef4444" />
-                <span>清除格式</span>
+                <span>清除文字格式</span>
               </div>
             </button>
+            </>)}
+            </>)}
           </div>
         ) : (
           // ── 模式 B：未选中文本时的富文本插入菜单（剪贴板置顶，插入项严格遵循：标题 > 列表 > 代码块 > github提示 > 引用块 > 表格 > 其他） ──
           <>
             {/* ── 剪贴板操作组（置顶） ── */}
+            {editor.isEditable && (<>
             <button
               type="button"
               style={btnStyle}
@@ -718,12 +760,15 @@ export function EditorContextMenu({
                 <span>{formatShortcut('粘贴 (Ctrl+V)')}</span>
               </div>
             </button>
+            </>)}
 
-            {alternateCopyButton}
             {selectButton}
+            <ContextActions editor={editor} docKey={docKey} actions={actions} onClose={onClose} style={btnStyle} />
 
-            <div style={dividerStyle} />
+            {editor.isEditable && !actions.code && !actions.inlineCode && (<>
+            <div className="nb-menu-separator" style={dividerStyle} />
 
+            {actions.block && (<>
             {/* 1. 插入标题 (带 H1~H6 二级子菜单) */}
             <button
               type="button"
@@ -924,8 +969,10 @@ export function EditorContextMenu({
               <ChevronRight size={14} style={{ opacity: 0.6 }} />
             </button>
 
-            <div style={dividerStyle} />
+            <div className="nb-menu-separator" style={dividerStyle} />
 
+            </>)}
+            {!actions.table && (<>
             {/* 7. 公式与图表 (带二级子菜单：行内公式 / 独立公式块 / Mermaid / Infographic，与工具栏「插入」下拉一致) */}
             <button
               type="button"
@@ -966,6 +1013,7 @@ export function EditorContextMenu({
               <ChevronRight size={14} style={{ opacity: 0.6 }} />
             </button>
 
+            </>)}
             {/* 8.5 表情 (带二级表情面板，写入标准 Unicode 表情) */}
             <button
               type="button"
@@ -1036,6 +1084,7 @@ export function EditorContextMenu({
               </button>
             )}
 
+            {actions.block && (<>
             {/* 10. 水平分割线 */}
             <button
               type="button"
@@ -1055,6 +1104,8 @@ export function EditorContextMenu({
                 <span>插入水平分割线 (---)</span>
               </div>
             </button>
+            </>)}
+            </>)}
           </>
         )}
         {/* 删除放在主菜单末尾，与剪切分开，避免覆盖剪贴板。 */}
@@ -1075,7 +1126,7 @@ export function EditorContextMenu({
           >
             <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <Trash2 size={15} color="#ef4444" />
-              删除选区
+              {actions.cells ? '清空所选单元格' : '删除选区'}
             </span>
           </button>
         )}
@@ -1098,7 +1149,11 @@ export function EditorContextMenu({
             backdropFilter: 'blur(8px)',
             padding: '5px',
             minWidth: 170,
+            maxHeight: 'calc(100dvh - 48px)',
+            maxWidth: 'calc(100vw - 16px)',
+            overflowY: 'auto',
           }}
+          onMouseDown={e => e.preventDefault()}
           onClick={(e) => e.stopPropagation()}
         >
           {/* 二级：缩进和对齐（列表项、表格内不可对齐，缩进改为调整列表层级） */}
@@ -1138,7 +1193,7 @@ export function EditorContextMenu({
                   </button>
                 );
               })}
-              <div style={dividerStyle} />
+              <div className="nb-menu-separator" style={dividerStyle} />
               {INDENT_OPTIONS.map(({ delta, label, Icon }) => {
                 const enabled = canChangeBlockIndent(editor, delta);
                 return (
@@ -1171,6 +1226,7 @@ export function EditorContextMenu({
           {activeSubmenu === 'selection-text-format' && (
             <>
               {TEXT_FORMAT_ITEMS.map((item) => {
+                if (!actions.emphasis && (item.key === 'bold' || item.key === 'italic')) return null;
                 const active = item.isActive(editor);
                 return (
                   <button
@@ -1195,7 +1251,7 @@ export function EditorContextMenu({
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <item.Icon size={15} />
-                      <span>{formatShortcut(item.label)}</span>
+                      <span>{formatShortcut(item.label)}{!active && actions.marks.has(item.key) && '（部分）'}</span>
                     </div>
                   </button>
                 );
@@ -1234,7 +1290,7 @@ export function EditorContextMenu({
                   </div>
                 </button>
               ))}
-              <div style={dividerStyle} />
+              <div className="nb-menu-separator" style={dividerStyle} />
               <button
                 type="button"
                 style={btnStyle}
@@ -1287,7 +1343,7 @@ export function EditorContextMenu({
                   </div>
                 </button>
               ))}
-              <div style={dividerStyle} />
+              <div className="nb-menu-separator" style={dividerStyle} />
               <button
                 type="button"
                 style={btnStyle}
@@ -1335,7 +1391,7 @@ export function EditorContextMenu({
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     {h.icon}
-                    <span>{h.label}</span>
+                    <span>{editor.isActive('heading', { level: h.level }) ? '转为正文（当前 H' + h.level + '）' : h.label}</span>
                   </div>
                 </button>
               ))}
@@ -1409,7 +1465,8 @@ export function EditorContextMenu({
                   onClick={() => {
                     if (activeSubmenu === 'selection-callout') {
                       // 用预设颜色与图标的高亮块包裹选中的块
-                      wrapSelectionInBlock(editor, 'calloutBlock', { color: preset.color, icon: preset.icon });
+                      if (actions.inside('calloutBlock')) editor.commands.updateAttributes('calloutBlock', { color: preset.color, icon: preset.icon });
+                      else wrapSelectionInBlock(editor, 'calloutBlock', { color: preset.color, icon: preset.icon });
                     } else {
                       // 插入预设颜色与图标的高亮块，光标落在块内
                       insertCalloutBlock(editor, preset);
@@ -1601,7 +1658,8 @@ export function EditorContextMenu({
                   onClick={() => {
                     if (activeSubmenu === 'selection-alert') {
                       // 用对应类型的提示块包裹选中的块
-                      wrapSelectionInBlock(editor, 'githubAlert', { kind: a.kind });
+                      if (actions.inside('githubAlert')) editor.commands.updateAttributes('githubAlert', { kind: a.kind });
+                      else wrapSelectionInBlock(editor, 'githubAlert', { kind: a.kind });
                     } else {
                       // 插入 GitHub 风格的彩色提示警告块
                       editor.chain().focus().insertContent({ type: 'githubAlert', attrs: { kind: a.kind }, content: [{ type: 'paragraph' }] }).run();

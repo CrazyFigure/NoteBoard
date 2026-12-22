@@ -264,6 +264,7 @@ export function ChartExportMenu({
           ref={anchorRef}
           type="button"
           className="nb-chart-export-btn"
+          aria-label={compact ? shownLabel : undefined}
           data-variant={variant}
           disabled={isDisabled}
           onClick={handleToggle}

@@ -1,3 +1,4 @@
+import { HIDE_SHORTCUTS } from '../../core/platform';
 // NoteBoard 双链悬浮提示
 // 双链节点视图是原生 DOM（不经 React），这里提供与 Tooltip 组件同样外观（nb-tooltip-content）、
 // 同样 100ms 延迟的轻量单例提示，显示目标路径与跳转快捷键。
@@ -49,7 +50,7 @@ export function scheduleWikiLinkTooltip(target: HTMLElement, text: string, short
     const label = document.createElement('span');
     label.textContent = text;
     content.appendChild(label);
-    if (shortcut) {
+    if (!HIDE_SHORTCUTS && shortcut) {
       const kbd = document.createElement('kbd');
       kbd.className = 'nb-tooltip-kbd';
       kbd.textContent = formatShortcut(shortcut);

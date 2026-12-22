@@ -1092,8 +1092,12 @@ html[data-platform='mobile'] body {
   display: none !important;
 }
 
-/* 查找替换浮层：移动端铺满顶部宽度 */
+/* 查找栏占用实际布局高度，滚动到第一个匹配时也能完整看到标题。 */
 [data-platform='mobile'] .nb-m-editor-body .nb-search-bar {
+  position: static !important;
+  flex: none;
+  margin: 4px 6px;
+  padding: 6px !important;
   left: 8px !important;
   right: 8px !important;
   width: auto !important;
@@ -1102,7 +1106,7 @@ html[data-platform='mobile'] body {
 
 /* 查找替换浮层左上角的折叠按钮：移动端加宽，便于手指点击 */
 [data-platform='mobile'] .nb-search-bar .nb-search-toggle {
-  width: 28px !important;
+  width: 32px !important;
 }
 
 /* ── 共享组件在移动端的适配 ── */
@@ -1569,4 +1573,110 @@ html[data-platform='mobile'] body {
 
 .nb-android-picker .nb-m-action:active {
   background: var(--toolbar-active, rgba(0, 0, 0, 0.09));
+}
+
+/* 仅隐藏软件提供的键盘说明，正文和 HTML 预览里的 kbd 不受影响。 */
+[data-hide-shortcuts] :is(.nb-prompt-hint, .nb-wikilink-menu-hint, .nb-settings-nav) {
+  display: none !important;
+}
+.nb-m-settings-sections {
+  margin: 0 12px 8px;
+  min-height: 40px;
+  padding: 0 10px;
+  color: var(--editor-text);
+  background: var(--editor-bg);
+  border: 1px solid var(--editor-border);
+  border-radius: 8px;
+}
+.nb-m-settings-sections:hover { border-color: var(--editor-accent); }
+.nb-m-settings-sections:active { background: var(--toolbar-active); }
+.nb-m-file-name { display: flex; min-width: 0; }
+.nb-m-file-name > span { overflow: hidden; text-overflow: ellipsis; }
+.nb-m-sheet-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-height: 25dvh;
+  overflow-y: auto;
+}
+[data-platform='mobile'] .nb-settings-panel button[aria-label='关闭设置'],
+[data-platform='mobile'] .nb-m-format-bar button {
+  min-width: 40px !important;
+  min-height: 40px !important;
+  flex-shrink: 0;
+}
+[data-platform='mobile'] .nb-search-bar button {
+  min-width: 32px;
+  min-height: 36px;
+}
+[data-platform='mobile'] .nb-editor-topbar button {
+  min-width: 36px;
+  min-height: 36px;
+  flex-shrink: 0;
+}
+[data-platform='mobile'] .nb-outliner-action-btn {
+  min-height: 36px;
+  min-width: 36px;
+}
+/* 放大导图的点按区，不改变分支连线与按钮的锚点。 */
+[data-platform='mobile'] :is(.nb-node-add-btn, .nb-mindmap-fold-btn)::after {
+  content: '';
+  position: absolute;
+  inset: -9px;
+}
+[data-platform='mobile'] .nb-bitable-btn-ghost[data-no-drag] {
+  min-width: 36px;
+  flex-shrink: 0;
+}
+
+/* 顶部工具按钮下方显示提示，避免挡住首页页签和返回键。 */
+[data-platform='mobile'] { --nb-toast-top: calc(var(--nb-m-safe-top) + 102px); }
+.nb-m-lane-picker {
+  max-width: 9em;
+  min-height: 36px;
+  border-radius: 6px;
+  background: var(--editor-bg);
+  color: var(--editor-text);
+  border: 1px solid var(--editor-border);
+}
+.nb-m-lane-picker:hover { border-color: var(--editor-accent); }
+.nb-m-lane-picker:active { background: var(--toolbar-active); }
+[data-platform='mobile'] .nb-board-status {
+  height: auto !important;
+  gap: 6px !important;
+  overflow-x: auto;
+  white-space: nowrap;
+  padding-bottom: var(--nb-m-safe-bottom) !important;
+}
+[data-platform='mobile'] .nb-board-status button { min-height: 36px; flex: none; }
+
+/* 紧凑底栏优先留出全部常用操作的宽度，次级功能从更多打开。 */
+[data-platform='mobile'] .nb-m-format-bar .nb-toolbar-divider { display: none; }
+[data-platform='mobile'] .nb-m-format-bar > div { justify-content: space-between; }
+[data-platform='mobile'] .nb-m-format-bar button { padding-inline: 4px !important; }
+[data-platform='mobile'] .nb-context-menu > button { min-height: 40px; }
+[data-platform='mobile'] .nb-code-block-header button { min-height: 36px; min-width: 36px; }
+[data-platform='mobile'] .nb-code-block-header { min-height: 38px; }
+[data-platform='mobile'] .nb-m-location { gap: 4px; }
+[data-platform='mobile'] .nb-m-chip { padding-inline: 8px; min-height: 38px; }
+[data-platform='mobile'] .nb-outline-main { flex-wrap: wrap; }
+[data-platform='mobile'] .nb-outline-main .nb-outliner-actions {
+  flex-basis: 100%;
+  overflow-x: auto;
+  visibility: visible;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+}
+[data-platform='mobile'] .nb-outliner-actions button { min-height: 36px; min-width: 36px; }
+
+[data-hide-shortcuts] .nb-outliner-row:not([data-active]):not(:focus-within) .nb-outliner-actions {
+  display: none !important;
+}
+
+/* 白板工具、调色板、快捷键帮助和菜单由 Excalidraw 自行渲染。 */
+[data-hide-shortcuts] .excalidraw :is(
+  .ToolIcon__keybinding, .context-menu-item__shortcut, .dropdown-menu-item__shortcut,
+  .welcome-screen-menu-item__shortcut, .color-picker-keybinding, .picker-keybinding,
+  .HelpDialog__islands-container, .HintViewer, .ttd-dialog-submit-shortcut
+) {
+  display: none !important;
 }

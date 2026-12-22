@@ -1,3 +1,4 @@
+import { HIDE_SHORTCUTS } from '../../core/platform';
 // NoteBoard 斜杠命令系统
 // 采用悬展式（Flyout Submenu）二级子菜单（鼠标悬停/键盘右键直接在侧边展开，非点击跳转）
 // 「清除格式」直接置于一级常用目录
@@ -1162,7 +1163,7 @@ function SlashMenu({
           }}
         >
           <span>{isSearching ? `搜索命令: "${query}"` : '插入块或命令'}</span>
-          {!drillDown && <span style={{ fontSize: 10, opacity: 0.8 }}>↑↓ 移动 · → 伸展子项</span>}
+          {!HIDE_SHORTCUTS && !drillDown && <span style={{ fontSize: 10, opacity: 0.8 }}>↑↓ 移动 · → 伸展子项</span>}
         </div>
 
         <div
@@ -1185,7 +1186,7 @@ function SlashMenu({
                   itemRefs.current[index] = el;
                 }}
                 type="button"
-                aria-label={item.shortcutHint ? `快捷触发词：${item.shortcutHint}` : undefined}
+                aria-label={!HIDE_SHORTCUTS && item.shortcutHint ? `快捷触发词：${item.shortcutHint}` : undefined}
                 onMouseEnter={() => {
                   // 触屏补发的兼容 mouseenter 不参与悬展：移动端二级菜单会覆盖在主面板上，
                   // 若在 click 之前就弹出，同一次点按可能落到刚出现的子项上被误执行
@@ -1299,7 +1300,7 @@ function SlashMenu({
                 </div>
 
                 {/* 快捷斜杠触发命令优雅 Badge */}
-                {item.shortcutHint && (
+                {!HIDE_SHORTCUTS && item.shortcutHint && (
                   <span
                     style={{
                       fontSize: 10.5,

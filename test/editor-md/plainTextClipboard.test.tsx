@@ -94,11 +94,12 @@ async function renderMenu(editor: Editor) {
   const onClose = vi.fn();
   await act(async () => root.render(<EditorContextMenu editor={editor} position={{ x: 10, y: 50 }} hasSelection={!editor.state.selection.empty} onClose={onClose} />));
   const buttons = Array.from(host.querySelectorAll('button'));
+  if (editor.state.selection.empty) return { button: buttons.find(item => item.classList.contains('nb-text-select'))!, onClose };
   const button = buttons.find((item) => item.textContent?.startsWith('纯文本复制'))!;
   expect(button).toBeTruthy();
   // 菜单项带上快捷键提示（测试环境按 Windows 显示）
   expect(button.textContent).toBe('纯文本复制 (Ctrl+Shift+C)');
-  expect(buttons[buttons.indexOf(button) - 1].textContent).toContain('粘贴');
+  expect(buttons[buttons.indexOf(button) - 1].textContent).toContain(editor.isEditable ? '粘贴' : '复制');
   expect(host.textContent).not.toContain('纯文本粘贴');
   return { button, onClose };
 }
@@ -166,11 +167,11 @@ describe('纯文本复制右键菜单', () => {
     expect(editor.state.selection.eq(before.selection)).toBe(true);
   });
 
-  it('没有选区时禁用，不能误复制整篇', async () => {
+  it('没有选区时隐藏复制，不能误复制整篇', async () => {
     const editor = createEditor('正文');
     editor.commands.setTextSelection(1);
     const { button } = await renderMenu(editor);
-    expect(button.disabled).toBe(true);
+    expect(button.closest('.nb-context-menu')!.textContent).not.toContain('复制');
     expect(button.closest('.nb-context-menu')!.textContent).not.toContain('删除选区');
   });
 

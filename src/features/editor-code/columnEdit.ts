@@ -1,3 +1,4 @@
+import { HIDE_SHORTCUTS } from '../../core/platform';
 // NoteBoard 列编辑模式：矩形选区 + 每行一个光标，所有文本类 CodeMirror 编辑器共用
 // 入口：Alt / Option + 拖动、鼠标中键拖动、Alt+Shift+Insert、Ctrl+Alt+↑↓、工具栏按钮（触屏设备唯一入口）
 // 退出：Esc、中键单击、单按 Alt、普通点击、徽标关闭按钮；设置关闭时立即退出
@@ -615,7 +616,7 @@ const columnModePlugin = ViewPlugin.fromClass(class {
     const lineCount = document.createElement('span');
     const hint = document.createElement('span');
     hint.className = 'cm-nbColumnBadge-hint';
-    hint.textContent = 'Esc 退出';
+    hint.textContent = HIDE_SHORTCUTS ? '' : 'Esc 退出';
     badge.append(
       title,
       lineCount,

@@ -75,7 +75,7 @@ export function StatusBar() {
     } else {
       saveStatus = '未保存';
       saveStatusColor = 'var(--accent-strong)';
-      saveStatusTitle = formatShortcut('有未保存的修改，点击或按 Ctrl+S 保存');
+      saveStatusTitle = formatShortcut('有未保存的修改，点击或按 Ctrl+S 保存', '有未保存的修改，点击保存');
     }
   }
 

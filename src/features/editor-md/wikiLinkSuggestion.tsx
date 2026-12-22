@@ -1,3 +1,4 @@
+import { HIDE_SHORTCUTS } from '../../core/platform';
 // NoteBoard 双链补全（可视化模式）
 // 输入 `[[` 后弹出仓库内笔记列表：按名称 / 路径模糊匹配，空查询列出最近修改的笔记。
 // 不用记语法也能用全部写法：
@@ -253,7 +254,7 @@ const WikiSuggestionMenu = forwardRef<WikiSuggestionMenuHandle, WikiSuggestionMe
 
     let emptyText: string;
     if (headingMode) emptyText = headings === null ? '正在读取标题…' : '没有匹配的标题';
-    else emptyText = search.trim() ? `没有匹配的笔记，Enter 仍可插入「${search.trim()}」` : '输入笔记名称进行搜索';
+    else emptyText = search.trim() ? HIDE_SHORTCUTS ? '没有匹配的笔记' : `没有匹配的笔记，Enter 仍可插入「${search.trim()}」` : '输入笔记名称进行搜索';
 
     return (
       <div className="nb-wikilink-menu" role="listbox" aria-label="链接到笔记">

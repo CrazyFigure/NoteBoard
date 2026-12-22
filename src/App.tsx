@@ -177,8 +177,9 @@ export default function App() {
       }
     });
 
-    // 全局禁用原生浏览器右键菜单
+    // 对象内部源码框和表单没有自绘选区菜单，保留系统的选择、复制与粘贴入口。
     const handleContextMenu = (e: MouseEvent) => {
+      if (e.target instanceof Element && e.target.closest('textarea,input,select')) return;
       e.preventDefault();
     };
     window.addEventListener('contextmenu', handleContextMenu);

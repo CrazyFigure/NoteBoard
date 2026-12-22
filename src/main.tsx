@@ -8,7 +8,7 @@ import './styles/globals.css';
 import './styles/scrollbar.css';
 import { applyCachedTheme, applyCachedTypography } from './core/theme/applyTheme';
 import { perfMark } from './core/perf/perfMarks';
-import { IS_MOBILE_UI, IS_WEB } from './core/platform';
+import { HIDE_SHORTCUTS, IS_MOBILE_UI, IS_WEB } from './core/platform';
 import { installInputModalityTracking } from './core/inputModality';
 import { installNumberInputWheelGuard } from './core/numberInputGuard';
 import { installTabNavigationGuard } from './core/tabNavigationGuard';
@@ -44,6 +44,7 @@ installTextareaMultiClickFix();
 // 移动端：标记平台供样式切换，并禁止双击/双指缩放整页（编辑器内容缩放由各编辑器自行处理）
 if (IS_MOBILE_UI) {
   document.documentElement.dataset.platform = 'mobile';
+  if (HIDE_SHORTCUTS) document.documentElement.dataset.hideShortcuts = 'true';
   // 拦截非用户意图的程序化聚焦，避免打开文档 / 选中单元格时自动弹出软键盘
   installMobileFocusGuard();
   const viewport = document.querySelector('meta[name="viewport"]');

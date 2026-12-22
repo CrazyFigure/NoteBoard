@@ -1,3 +1,4 @@
+import { HIDE_SHORTCUTS } from '../core/platform';
 // NoteBoard 统一 Tooltip 悬浮提示组件
 // 基于 @radix-ui/react-tooltip 封装，自适应晨光/琥珀/墨夜主题，支持自定义延迟与微动效
 // 详见 docs/07-UI布局与交互规范.md
@@ -220,6 +221,11 @@ export function Tooltip({
   delayDuration = 100,
   followCursor = false,
 }: TooltipProps) {
+  // 同时处理跟随指针提示，避免留下空键帽。
+  if (HIDE_SHORTCUTS) {
+    shortcut = undefined;
+    if (typeof content === 'string') content = formatShortcut(content);
+  }
   // 跟随指针模式必须始终使用同一组件形态，否则 disabled 切换会重建子元素 DOM
   if (followCursor) {
     return (

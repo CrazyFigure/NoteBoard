@@ -145,7 +145,7 @@ export async function handlePastedImageFile(
     try {
       const base64Url = await fileToBase64(file);
       insertion.commit({ src: base64Url, alt: safeName });
-      showToast(formatShortcut('图片已插入。当前文档尚未保存，建议按 Ctrl+S 保存文档以自动管理图片目录'), 'info');
+      showToast(formatShortcut('图片已插入。当前文档尚未保存，建议按 Ctrl+S 保存文档以自动管理图片目录', '图片已插入。当前文档尚未保存，建议保存文档以自动管理图片目录'), 'info');
     } catch (e) {
       console.error('Base64 转换失败:', e);
       insertion.cancel();
@@ -211,7 +211,7 @@ export async function pickAndSaveLocalImage(
     } else {
       // 未保存文档直接使用选择的文件路径
       const fileName = filePath.split(/[\\/]/).pop() || 'image';
-      showToast(formatShortcut('图片已选择。建议按 Ctrl+S 保存文档'), 'info');
+      showToast(formatShortcut('图片已选择。建议按 Ctrl+S 保存文档', '图片已选择。建议保存文档'), 'info');
       return { src: filePath, alt: fileName };
     }
   } catch (err) {

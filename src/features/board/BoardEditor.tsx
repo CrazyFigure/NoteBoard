@@ -30,7 +30,7 @@ import { queuedAutoSave, submitCapturedContent } from '../session/documentSessio
 import { takeViewState } from '../session/editorSuspension';
 import { perfMarkEditorInstanceReady } from '../../core/perf/editorReadyMark';
 import type { EditorCapabilities } from '../../core/editor/editorTypes';
-import { IS_MOBILE_UI } from '../../core/platform';
+import { HIDE_SHORTCUTS, IS_MOBILE_UI } from '../../core/platform';
 import { configureExcalidrawAssetPath, hintBoardHandwritingIfMissing } from './excalidrawAssetPath';
 import {
   getDocumentHistoryAvailability,
@@ -217,7 +217,7 @@ function BoardEditorInner({ docKey }: BoardEditorProps) {
           if (desiredPresentationModeRef.current === enabled) {
             desiredPresentationModeRef.current = !enabled;
             setBoardPresentationMode(!enabled);
-            showToast(enabled ? '无法进入系统全屏，请稍后重试' : '无法退出系统全屏，请按 Esc 重试', 'error');
+            showToast(enabled ? '无法进入系统全屏，请稍后重试' : HIDE_SHORTCUTS ? '无法退出系统全屏，请稍后重试' : '无法退出系统全屏，请按 Esc 重试', 'error');
           }
         }
       });
@@ -506,6 +506,18 @@ function BoardEditorInner({ docKey }: BoardEditorProps) {
 
       synchronizeButton(undoButton, historyAvailability.canUndo);
       synchronizeButton(redoButton, historyAvailability.canRedo);
+
+      // 白板工具自身将键位拼在标题里，工具切换和重新挂载时一起同步。
+      if (HIDE_SHORTCUTS) {
+        for (const control of root.querySelectorAll('button, label, .ToolIcon, [role="button"], [role="radio"], input')) {
+          for (const attr of ['title', 'aria-label']) {
+            const value = control.getAttribute(attr);
+            if (!value) continue;
+            const label = value.replace(/\s+—\s+(?:[A-Z0-9](?: (?:或|or) \d)?|(?:Ctrl|Shift|Alt|Cmd|⌘).+|Delete|Esc)$/i, '');
+            if (value !== label) control.setAttribute(attr, label);
+          }
+        }
+      }
     };
 
     synchronizeToolbarButtons();
@@ -514,7 +526,7 @@ function BoardEditorInner({ docKey }: BoardEditorProps) {
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ['disabled', 'aria-disabled'],
+      attributeFilter: ['disabled', 'aria-disabled', ...(HIDE_SHORTCUTS ? ['title', 'aria-label'] : [])],
     });
     return () => observer.disconnect();
   }, [historyAvailability, Component, initialData]);
@@ -805,7 +817,7 @@ function BoardEditorInner({ docKey }: BoardEditorProps) {
 
       {/* 状态栏画板区段 */}
       {!boardPresentationMode && (
-        <div
+        <div className="nb-board-status"
           style={{
             display: 'flex',
             alignItems: 'center',

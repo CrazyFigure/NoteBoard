@@ -182,13 +182,24 @@ function FileRow({ node, isOpen, onOpen, onMenu }: FileRowProps) {
       <span className="nb-m-row-icon">{getExplorerFileIcon(node.name, { size: 22, isDir: node.isDir })}</span>
       <span className="nb-m-row-text">
         <span className="nb-m-row-title">
-          {node.name}
+          <MobileFileName name={node.name} />
           {isOpen && <span className="nb-m-badge">已打开</span>}
         </span>
         {meta && <span className="nb-m-row-meta">{meta}</span>}
       </span>
       {node.isDir && <ChevronRight size={18} className="nb-m-row-chevron" />}
     </div>
+  );
+}
+
+// 文件名只截断主体，常见后缀与打开状态始终可见。操作面板展示可换行的完整名称。
+function MobileFileName({ name }: { name: string }) {
+  const dot = name.lastIndexOf('.');
+  const split = dot > 0 && name.length - dot <= 12 ? dot : name.length;
+  return (
+    <span className="nb-m-file-name">
+      <span>{name.slice(0, split)}</span>{name.slice(split)}
+    </span>
   );
 }
 
@@ -306,6 +317,7 @@ function FilesSection({ onEntryMenu }: { onEntryMenu: (node: FileTreeNode) => vo
             <FolderSync size={15} /> 同步文件夹
           </button>
         )}
+        <IconButton icon={<Import size={17} />} label="导入文件" onClick={() => void importFiles()} />
         <IconButton icon={<RefreshCw size={17} />} label="刷新" onClick={() => void refreshCurrentFolder()} className="nb-m-location-refresh" />
         {currentFolder && !needsPermission && !listError && canTransferFolder(currentFolder) &&
           <IconButton icon={<Archive size={17} />} label="文件夹导入与导出"
@@ -449,7 +461,7 @@ function FavoriteFileRow({ name, path, depth, onMenu }: { name: string; path: st
     <div className="nb-m-row" role="button" style={{ paddingLeft: 16 + depth * 18 }} {...press}>
       <span className="nb-m-row-icon">{getExplorerFileIcon(path, { size: 22 })}</span>
       <span className="nb-m-row-text">
-        <span className="nb-m-row-title">{name}</span>
+        <span className="nb-m-row-title"><MobileFileName name={name} /></span>
         <span className="nb-m-row-meta">{path}</span>
       </span>
     </div>
@@ -509,7 +521,7 @@ function OpenSection() {
           <span className="nb-m-row-icon">{getExplorerFileIcon(tab.displayName, { size: 22 })}</span>
           <span className="nb-m-row-text">
             <span className="nb-m-row-title">
-              {tab.displayName}
+              <MobileFileName name={tab.displayName} />
               {tab.isDirty && <span className="nb-m-dirty-dot" aria-label="未保存" />}
             </span>
             <span className="nb-m-row-meta">{tab.path ?? '未保存的新文档'}</span>

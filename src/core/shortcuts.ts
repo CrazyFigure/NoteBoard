@@ -2,7 +2,7 @@
 // 注册表 + 作用域（编辑器聚焦 vs 全局）+ Ctrl+B 冲突解决
 // 详见 docs/07-UI布局与交互规范.md §9
 
-import { USES_COMMAND_KEY } from './platform';
+import { HIDE_SHORTCUTS, USES_COMMAND_KEY } from './platform';
 
 type ShortcutScope = 'global' | 'editor' | 'explorer' | 'outline';
 
@@ -69,7 +69,14 @@ function eventToKey(e: KeyboardEvent): string {
  * Mac 上主修饰键显示为 Cmd、Alt 显示为 Option；重做在 Mac 上为 Cmd + Shift + Z（Cmd + Y 不通用）。
  * 可传入整句文案（如 "按 Ctrl+S 保存"），只替换其中的按键名。
  */
-export function formatShortcut(text: string): string {
+export function formatShortcut(text: string, touchLabel?: string): string {
+  // 手机仅隐藏界面提示，不改变用户输入和实际快捷键绑定。
+  if (HIDE_SHORTCUTS) {
+    if (touchLabel !== undefined) return touchLabel;
+    return text
+      .replace(/\s*[(（](?:Ctrl|Alt|Shift|Esc|Enter|Tab|⌘)(?=[ +）)])[^）)]*[)）]/g, '')
+      .replace(/^(?:Ctrl|Alt|Shift|Esc|Enter|Tab|Delete|Backspace|F\d+)(?:\s*\+.*)?$/, '');
+  }
   if (!USES_COMMAND_KEY) return text;
   return text
     .replace(/\bCtrl(\s*\+\s*)Y\b/g, 'Cmd$1Shift$1Z')

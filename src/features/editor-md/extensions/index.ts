@@ -42,7 +42,7 @@ import Suggestion from '@tiptap/suggestion';
 import { Extension, type Extensions } from '@tiptap/core';
 import { Plugin, TextSelection } from '@tiptap/pm/state';
 import { redoDocumentHistory, undoDocumentHistory } from '../../history/documentHistory';
-import { EnhancedImageBlock } from '../imageNodeView';
+import { EnhancedImageBlock, InlineImage } from '../imageNodeView';
 import { ImageUploadPlaceholder } from '../imageUploadPlaceholder';
 import { buildCoreExtensions, MarkdownTable } from './core';
 // 引入图片扩展的类型增强，使自定义图片节点的 setImage 命令在全局链式 API 中可见。
@@ -194,7 +194,7 @@ export interface BuildExtensionsOptions {
 export function buildExtensions(docKey = '', options?: BuildExtensionsOptions): Extensions {
   const useDocumentHistory = options?.documentHistory !== false;
   // 只按节点名称补充视图；核心扩展的顺序、属性默认值和 Markdown 规则均保持原样。
-  const views = new Map([EnhancedImageBlock, CodeBlockView, MathInline, MathBlock, MermaidBlock, PlantUmlBlock, InfographicBlock, MindmapBlock, GitHubAlert, DetailsBlock, ColumnsBlock, ColumnBlock, CalloutBlock, RawHtmlInline, RawHtmlBlock, WikiLink, MarkdownTableView].map((extension) => [extension.name, extension]));
+  const views = new Map([EnhancedImageBlock, InlineImage, CodeBlockView, MathInline, MathBlock, MermaidBlock, PlantUmlBlock, InfographicBlock, MindmapBlock, GitHubAlert, DetailsBlock, ColumnsBlock, ColumnBlock, CalloutBlock, RawHtmlInline, RawHtmlBlock, WikiLink, MarkdownTableView].map((extension) => [extension.name, extension]));
   const core = buildCoreExtensions(options).map((extension) => {
     const view = views.get(extension.name);
     // 配置沿用核心实例；双链与内嵌思维导图的文档身份仅供主线程使用，不进入后台解析状态。

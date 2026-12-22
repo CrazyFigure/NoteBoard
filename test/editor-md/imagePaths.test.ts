@@ -78,10 +78,11 @@ describe.each(editors.map((editor, index) => ({ editor, kind: index === 0 ? '后
     expect(parseMarkdown(editor, markdown)).toBe(true);
     const sources: string[] = [];
     editor.state.doc.descendants((node) => {
-      if (node.type.name === 'image') sources.push(node.attrs.src);
+      if (node.type.name === 'image' || node.type.name === 'inlineImage') sources.push(node.attrs.src);
     });
     expect(sources).toEqual(['./my images/图片.png', './my images/引用.png', './my images/列表.png', './my images/甲.png', './my images/乙.png']);
-    expect(editor.state.doc.firstChild?.firstChild?.attrs).toMatchObject({ href: 'https://example.com', linkTitle: '链接说明' });
+    expect(() => editor.state.doc.check()).not.toThrow();
+    expect(editor.state.doc.firstChild?.attrs).toMatchObject({ href: 'https://example.com', linkTitle: '链接说明' });
     expect(serializeMarkdown(editor)).toBe(markdown);
   });
 });

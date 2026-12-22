@@ -53,7 +53,7 @@ export function updateImageSources(editor: Editor, oldSrc: string, newSrc: strin
   const tr = state.tr;
   let count = 0;
   state.doc.descendants((node, pos) => {
-    if (node.type.name === 'image' && node.attrs.src === oldSrc) {
+    if ((node.type.name === 'image' || node.type.name === 'inlineImage') && node.attrs.src === oldSrc) {
       // 只改属性不改结构，位置不会偏移
       tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: newSrc });
       count += 1;
