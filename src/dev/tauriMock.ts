@@ -657,7 +657,7 @@ export function installTauriMock(): void {
         return null;
       // ── 启动握手 ──
       case 'window_listeners_ready':
-        return { protocolVersion: 1, consumerId: 'mock', startupMode: 'empty', transferId: null, queueVersion: 0 };
+        return { protocolVersion: 1, consumerId: 'mock', startupMode: 'empty', transferId: null, queueVersion: 0, hasRestartSnapshot: false };
       case 'window_shell_ready':
       case 'ack_open_request':
       case 'set_document_dirty':
@@ -700,6 +700,9 @@ export function installTauriMock(): void {
       case 'load_favorites':
         return { schemaVersion: 1, roots: [] };
       case 'load_session':
+      case 'get_restart_window_snapshot':
+        return null;
+      case 'ack_restart_window_snapshot':
         return null;
       case 'is_perf_spans_enabled':
       case 'claim_tab_drop':
@@ -737,8 +740,14 @@ export function installTauriMock(): void {
       case 'stage_desktop_update':
         return new Promise((resolve) => setTimeout(() => resolve('mock-update-id'), 800));
       case 'apply_desktop_update':
+      case 'release_desktop_update':
+      case 'report_desktop_update_prepare':
       case 'download_and_install_update':
         return null;
+      case 'get_desktop_update_status':
+        return { state: 'idle' };
+      case 'begin_desktop_update':
+        return { state: 'updating', ownerLabel: 'nb-main', phase: String(args.phase ?? 'downloading'), version: args.version ?? null };
       case 'get_default_staging_directory':
       case 'ensure_staging_directory':
         return `${WORKSPACE}/../staging`;

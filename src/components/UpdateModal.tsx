@@ -11,9 +11,9 @@ import { AppUpdatePanel } from './update/AppUpdatePanel';
 import { ComponentUpdatePanel } from './update/ComponentUpdatePanel';
 import { ChangelogPanel } from './update/ChangelogPanel';
 import { UpdateChannelSelector } from './settings/UpdateChannelSelector';
-import { useUpdateStore } from '../stores/updateStore';
+import { isDesktopUpdateLockedForCurrentWindow, useUpdateStore } from '../stores/updateStore';
 import * as ipc from '../core/ipc/commands';
-import { IS_MOBILE_UI, IS_NATIVE_MOBILE, TARGET_PLATFORM } from '../core/platform';
+import { IS_MOBILE_UI, IS_NATIVE_MOBILE, IS_WEB, TARGET_PLATFORM } from '../core/platform';
 import { useBackDismiss } from '../mobile/components';
 import { RELEASE_CHANNELS, useUpdateChannel } from '../core/releaseChannel';
 import { classifyBoardFont, classifyCoreFont, countPendingUpdates, isPendingFont } from '../features/updates/updateItems';
@@ -40,6 +40,9 @@ export function UpdateModal({ isOpen, onClose }: UpdateModalProps) {
     boardFont,
     updatingKey,
     batch,
+    desktopUpdateLock,
+    setDesktopUpdateLock,
+    syncDesktopUpdateLock,
     checkForUpdates,
     updateAllComponents,
   } = useUpdateStore(useShallow((state) => ({
@@ -51,6 +54,9 @@ export function UpdateModal({ isOpen, onClose }: UpdateModalProps) {
     boardFont: state.boardFont,
     updatingKey: state.updatingKey,
     batch: state.batch,
+    desktopUpdateLock: state.desktopUpdateLock,
+    setDesktopUpdateLock: state.setDesktopUpdateLock,
+    syncDesktopUpdateLock: state.syncDesktopUpdateLock,
     checkForUpdates: state.checkForUpdates,
     updateAllComponents: state.updateAllComponents,
   })));
@@ -85,10 +91,21 @@ export function UpdateModal({ isOpen, onClose }: UpdateModalProps) {
   // 缺少适用的签名包时使用 Release 页面，包括旧发行版和系统管理的安装。
   const manualUpdate = appUpdateAvailable && !oneClickUpdate && !apkUpdate;
   const downloading = phase !== null;
-  // 任一任务在途时禁止换渠道、重新检查与重复点击；检查在途时同样不启动更新动作。
-  const busy = downloading || Boolean(updatingKey) || Boolean(batch);
+  const isRestarting = desktopUpdateLock.state === 'restarting';
+  const lockedByOtherWindow = !isRestarting && isDesktopUpdateLockedForCurrentWindow(desktopUpdateLock);
+  const updateLocked = isRestarting || lockedByOtherWindow;
+  const lockNotice = isRestarting
+    ? '应用正在重启以完成更新，所有窗口即将关闭并重新打开'
+    : lockedByOtherWindow
+      ? '另一窗口正在更新，当前窗口不可重复更新'
+      : null;
+  // 任一任务在途或被他窗锁定时禁止换渠道、重新检查与重复点击；检查在途时同样不启动更新动作。
+  const busy = downloading || Boolean(updatingKey) || Boolean(batch) || updateLocked;
   // 批次后续软件安装的授权：任意关闭入口都会取消，重开弹窗也不会恢复被取消的批次
   const guardRef = useRef(createBatchInstallGuard());
+  // 记录本窗口是否处于主动下载/安装中，避免监听回调误接收他窗的下载进度广播。
+  const phaseRef = useRef<AppInstallPhase | null>(null);
+  phaseRef.current = phase;
 
   /** 统一关闭入口：取消当前批次后续的软件安装，组件仍在后台完成。 */
   const handleClose = useCallback(() => {
@@ -134,7 +151,7 @@ export function UpdateModal({ isOpen, onClose }: UpdateModalProps) {
     return () => window.removeEventListener('keydown', preventEditorShortcut, true);
   }, [phase]);
 
-  // 监听 Tauri 后端推送的下载进度事件
+  // 监听 Tauri 后端推送的下载进度事件，并在打开时主动对齐一次进程级更新锁状态。
   useEffect(() => {
     if (!isOpen) {
       setPhase(null);
@@ -143,11 +160,14 @@ export function UpdateModal({ isOpen, onClose }: UpdateModalProps) {
       setBatchNotice(null);
       return;
     }
+    void syncDesktopUpdateLock();
 
     let unlisten: UnlistenFn | undefined;
     let disposed = false;
     listen<UpdateDownloadProgress>('noteboard-update-download-progress', (event) => {
-      setDownloadProgress(event.payload);
+      if (phaseRef.current !== null) {
+        setDownloadProgress(event.payload);
+      }
     }).then((fn) => {
       if (disposed) fn();
       else unlisten = fn;
@@ -159,7 +179,7 @@ export function UpdateModal({ isOpen, onClose }: UpdateModalProps) {
         unlisten();
       }
     };
-  }, [isOpen]);
+  }, [isOpen, syncDesktopUpdateLock]);
 
   // 在系统默认浏览器中打开外部链接
   const handleOpenUrl = (url: string) => {
@@ -168,10 +188,10 @@ export function UpdateModal({ isOpen, onClose }: UpdateModalProps) {
     });
   };
 
-  /** 执行应用更新；桌面端下载安装并重启，Android 调起系统安装器。 */
-  const handleAppInstall = async () => {
-    // 检查在途时不安装：避免使用尚未确认的结果
-    if (!updateResult || downloading || checking) return;
+  /** 执行应用更新；桌面端下载安装并协调重启，Android 调起系统安装器。返回值表示是否真正启动了安装流程。 */
+  const handleAppInstall = async (): Promise<boolean> => {
+    // 检查在途或被他窗锁定时不安装：避免使用尚未确认的结果或并发触发更新
+    if (!updateResult || downloading || checking || updateLocked) return false;
     setInstallError(null);
     setDownloadProgress(null);
     setBatchNotice(null);
@@ -179,17 +199,22 @@ export function UpdateModal({ isOpen, onClose }: UpdateModalProps) {
       result: updateResult,
       channel,
       mode: oneClickUpdate ? 'in-place' : 'apk',
-      onPhase: setPhase,
+      onPhase: (next) => {
+        phaseRef.current = next;
+        setPhase(next);
+      },
     });
     if (outcome.status === 'failed') {
       setInstallError(outcome.message);
-      return;
+      return true;
     }
     if (outcome.status === 'done') {
-      // 桌面端由安装流程重启；Android 安装器成功打开后关闭弹窗，退出时机由系统决定。
+      // 桌面端由安装流程统一关闭并重启所有窗口；Android 安装器成功打开后关闭弹窗，退出时机由系统决定。
+      phaseRef.current = null;
       setPhase(null);
       if (!oneClickUpdate) onClose();
     }
+    return true;
   };
 
   /**
@@ -201,19 +226,39 @@ export function UpdateModal({ isOpen, onClose }: UpdateModalProps) {
     setInstallError(null);
     setBatchNotice(null);
     const token = guardRef.current.arm();
-    const { failed } = await updateAllComponents();
-    // 批次期间弹窗被关闭过（或已被新批次取代）：组件继续在后台完成，但取消后续软件安装
-    if (!guardRef.current.isActive(token)) return;
-    if (failed > 0) {
-      // 组件失败时不执行会导致重启的应用安装，让用户先看到失败并重试。
-      setBatchNotice(`有 ${failed} 个组件更新失败，可在组件页重试；应用更新已暂缓`);
-      return;
+    const hasComponents = componentCount > 0;
+    const canLock = !IS_WEB && !IS_NATIVE_MOBILE;
+    let lockedForBatch = false;
+    let handedOffToAppInstall = false;
+    try {
+      // 先在桌面进程级锁下完成组件批次，再无缝交接给应用安装阶段。
+      if (canLock && hasComponents) {
+        const nextLock = await ipc.beginDesktopUpdate('components');
+        setDesktopUpdateLock(nextLock);
+        lockedForBatch = true;
+      }
+      const { failed } = hasComponents
+        ? await updateAllComponents({ manageLock: !lockedForBatch })
+        : { failed: 0 };
+      // 批次期间弹窗被关闭过（或已被新批次取代）：组件继续在后台完成，但取消后续软件安装
+      if (!guardRef.current.isActive(token)) return;
+      if (failed > 0) {
+        // 组件失败时不执行会导致重启的应用安装，让用户先看到失败并重试。
+        setBatchNotice(`有 ${failed} 个组件更新失败，可在组件页重试；应用更新已暂缓`);
+        return;
+      }
+      if (!appAutoInstallable) return;
+      // 转入软件安装时切到软件页，让用户看到下载进度与失败提示
+      setUserPickedTab(true);
+      setTab('app');
+      handedOffToAppInstall = await handleAppInstall();
+    } catch (error) {
+      setInstallError(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (lockedForBatch && !handedOffToAppInstall) {
+        await ipc.releaseDesktopUpdate().catch(() => {});
+      }
     }
-    if (!appAutoInstallable) return;
-    // 转入软件安装时切到软件页，让用户看到下载进度与失败提示
-    setUserPickedTab(true);
-    setTab('app');
-    await handleAppInstall();
   };
 
   const tabs = useMemo(() => ([
@@ -275,9 +320,9 @@ export function UpdateModal({ isOpen, onClose }: UpdateModalProps) {
             {/* 唯一的更新入口：软件单项、组件单项或多项都走这里，先组件后软件 */}
             {(componentCount > 0 || appAutoInstallable) && (
               <Tooltip
-                content={componentCount > 0 && appAutoInstallable
+                content={lockNotice ?? (componentCount > 0 && appAutoInstallable
                   ? '先更新组件，最后更新应用'
-                  : componentCount > 0 ? '更新全部组件' : '下载并安装应用更新'}
+                  : componentCount > 0 ? '更新全部组件' : '下载并安装应用更新')}
                 side="bottom"
                 sideOffset={4}
               >
@@ -331,6 +376,9 @@ export function UpdateModal({ isOpen, onClose }: UpdateModalProps) {
             </div>
           </div>
         )}
+        {lockNotice && (
+          <div className="nb-uc-notice is-info" role="status">{lockNotice}</div>
+        )}
         {batchNotice && (
           <div className="nb-uc-notice" role="alert">{batchNotice}</div>
         )}
@@ -362,7 +410,7 @@ export function UpdateModal({ isOpen, onClose }: UpdateModalProps) {
               onOpenUrl={handleOpenUrl}
             />
           )}
-          {tab === 'components' && <ComponentUpdatePanel locked={checking || downloading} />}
+          {tab === 'components' && <ComponentUpdatePanel locked={checking || downloading || updateLocked} />}
           {tab === 'changelog' && <ChangelogPanel onOpenUrl={handleOpenUrl} />}
         </div>
 

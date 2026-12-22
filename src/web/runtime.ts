@@ -199,7 +199,7 @@ export async function invoke<T>(command: string, rawArgs: Record<string, unknown
   let result: unknown;
   switch (command) {
     case 'window_listeners_ready':
-      result = { protocolVersion: 1, consumerId: label, startupMode: queue.length ? 'explicit-open' : 'empty', transferId: null, queueVersion: sequence, isSoleWindow: true };
+      result = { protocolVersion: 1, consumerId: label, startupMode: queue.length ? 'explicit-open' : 'empty', transferId: null, queueVersion: sequence, isSoleWindow: true, hasRestartSnapshot: false };
       break;
     case 'window_shell_ready': {
       const { useExplorerStore } = await import('../features/explorer/explorerStore');
@@ -230,7 +230,11 @@ export async function invoke<T>(command: string, rawArgs: Record<string, unknown
       result = { removed };
       break;
     }
-    case 'set_document_dirty': case 'record_web_spans': case 'focus_window': break;
+    case 'set_document_dirty': case 'record_web_spans': case 'focus_window':
+    case 'ack_restart_window_snapshot': case 'release_desktop_update': case 'report_desktop_update_prepare': break;
+    case 'get_restart_window_snapshot': result = null; break;
+    case 'get_desktop_update_status': result = { state: 'idle' }; break;
+    case 'begin_desktop_update': result = { state: 'updating', ownerLabel: label, phase: String(args.phase ?? 'downloading'), version: args.version ?? null }; break;
     case 'is_perf_spans_enabled': result = false; break;
     case 'dump_perf_spans': result = ''; break;
     case 'list_system_fonts': result = await browserSystemFonts(args.allowBrowserPrompt === true); break;

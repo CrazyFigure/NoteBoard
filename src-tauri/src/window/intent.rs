@@ -136,6 +136,7 @@ pub fn window_listeners_ready_inner(s: &mut AppState, label: &str) -> WindowBoot
         .windows
         .keys()
         .any(|other| other != label && !s.is_closing(other));
+    let has_restart_snapshot = s.pending_restart_windows.contains_key(label);
 
     WindowBootDto {
         protocol_version: 1,
@@ -144,6 +145,7 @@ pub fn window_listeners_ready_inner(s: &mut AppState, label: &str) -> WindowBoot
         transfer_id,
         queue_version: s.open_queue_version,
         is_sole_window,
+        has_restart_snapshot,
     }
 }
 
@@ -424,5 +426,37 @@ mod tests {
         s.windows.clear();
         assert!(reassign_pending_requests_inner(&mut s, "nb-2", pending).is_none());
         assert_eq!(s.orphan_requests.len(), 1);
+    }
+
+    /// 握手正确反映更新重启待恢复快照，窗口注销时同步清理快照与壳提示。
+    #[test]
+    fn handshake_reports_restart_snapshot_and_unregister_clears_it() {
+        let mut s = AppState::default();
+        s.register_window(
+            "nb-main".into(),
+            crate::window::manager::WindowRecord::new("nb-main".into(), 0),
+        );
+        assert!(!window_listeners_ready_inner(&mut s, "nb-main").has_restart_snapshot);
+
+        s.pending_restart_windows.insert(
+            "nb-main".into(),
+            crate::session::RestartWindowSnapshot {
+                window: crate::session::SessionWindow::default(),
+                bounds: None,
+                should_focus: true,
+            },
+        );
+        s.restart_window_hints.insert(
+            "nb-main".into(),
+            crate::state::RestartWindowShellHint {
+                should_focus: true,
+                should_maximize: true,
+            },
+        );
+        assert!(window_listeners_ready_inner(&mut s, "nb-main").has_restart_snapshot);
+
+        let _ = s.unregister_window("nb-main");
+        assert!(!s.pending_restart_windows.contains_key("nb-main"));
+        assert!(!s.restart_window_hints.contains_key("nb-main"));
     }
 }

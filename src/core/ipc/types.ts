@@ -171,6 +171,8 @@ export interface WindowBootDto {
   queueVersion: number;
   /** 握手时除本窗口外没有其他存活窗口（只有这种窗口才恢复最近关闭窗口快照；缺省视为 true） */
   isSoleWindow?: boolean;
+  /** 当前窗口是否分配了更新重启时的一次性恢复快照（优先于普通会话恢复） */
+  hasRestartSnapshot?: boolean;
 }
 
 // ── 文档迁移（transferId 协议） ──
@@ -527,6 +529,22 @@ export interface SessionSnapshot {
   windows: SessionWindowSnapshot[];
 }
 
+/** 桌面窗口重启几何信息（物理像素位置与尺寸） */
+export interface RestartWindowBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  maximized: boolean;
+}
+
+/** 单个窗口在更新重启时的完整快照 */
+export interface RestartWindowSnapshot {
+  window: SessionWindowSnapshot;
+  bounds?: RestartWindowBounds | null;
+  shouldFocus?: boolean;
+}
+
 // ── 最近打开 ──
 
 /** 单条最近打开记录（兼容桌面 openedAt 与 Web 服务端 lastOpened 字段） */
@@ -748,6 +766,30 @@ export interface UpdateDownloadProgress {
   totalBytes?: number;
   // 当前进度百分比 (0-100)
   percent?: number;
+}
+
+/** 桌面更新阶段 */
+export type DesktopUpdatePhase = 'components' | 'downloading' | 'preparing' | 'installing';
+
+/** 进程级桌面更新锁权威状态 */
+export type DesktopUpdateLockStatus =
+  | { state: 'idle' }
+  | { state: 'updating'; ownerLabel: string; phase: DesktopUpdatePhase; version?: string | null }
+  | { state: 'restarting'; ownerLabel: string; version?: string | null };
+
+/** Rust 下发给各窗口的更新准备请求载荷 */
+export interface UpdatePrepareRequest {
+  prepareId: string;
+  ownerLabel: string;
+}
+
+/** 各窗口完成刷盘与校验后上报给 Rust 的准备结果 */
+export interface WindowUpdatePrepareReport {
+  prepareId: string;
+  ok: boolean;
+  unsavedNames?: string[];
+  error?: string | null;
+  window?: SessionWindowSnapshot | null;
 }
 
 // ── 收藏夹相关类型 ──

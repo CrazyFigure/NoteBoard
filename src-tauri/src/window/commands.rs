@@ -74,7 +74,7 @@ pub fn window_listeners_ready(
     Ok(intent::window_listeners_ready(&state, &label))
 }
 
-/// 壳就绪：只负责窗口 show/focus（基础 DOM/主题已应用后调用）
+/// 壳就绪：只负责窗口 show/maximize/focus（基础 DOM/主题已应用后调用）
 #[tauri::command]
 pub fn window_shell_ready(
     app: tauri::AppHandle,
@@ -82,11 +82,41 @@ pub fn window_shell_ready(
     label: String,
 ) -> Result<(), String> {
     manager::touch_window(&state, &label);
+    let hint = {
+        let mut s = state.lock().unwrap();
+        s.restart_window_hints.remove(&label)
+    };
     if let Some(win) = app.get_webview_window(&label) {
         let _ = win.show();
-        let _ = win.set_focus();
+        // 最大化必须在 show 之后执行，避免 Windows 对隐藏窗口提前显示导致白屏闪现。
+        if hint.as_ref().is_some_and(|h| h.should_maximize) {
+            let _ = win.maximize();
+        }
+        if hint.as_ref().map(|h| h.should_focus).unwrap_or(true) {
+            let _ = win.set_focus();
+        }
     }
     Ok(())
+}
+
+/// 非破坏读取本窗口的更新重启恢复快照（StrictMode 重挂载安全，消费完成后由 ack 移除）。
+#[tauri::command]
+pub fn get_restart_window_snapshot(
+    window: tauri::WebviewWindow,
+    state: State<'_, Mutex<AppState>>,
+) -> Option<crate::session::RestartWindowSnapshot> {
+    let s = state.lock().unwrap();
+    s.pending_restart_windows.get(window.label()).cloned()
+}
+
+/// 确认本窗口已完成更新重启恢复快照消费，释放内存记录。
+#[tauri::command]
+pub fn ack_restart_window_snapshot(
+    window: tauri::WebviewWindow,
+    state: State<'_, Mutex<AppState>>,
+) {
+    let mut s = state.lock().unwrap();
+    s.pending_restart_windows.remove(window.label());
 }
 
 /// 非破坏读取本窗口未确认请求（批量上限默认 32）
@@ -511,7 +541,7 @@ pub fn set_show_window_shortcut(app: tauri::AppHandle, shortcut: String) -> Resu
 /// Windows 先隐藏再关闭，避免 WebView2 销毁过程的白屏残留；
 /// macOS / Linux 直接关闭：window-state 在 CloseRequested 时读取窗口尺寸与位置，
 /// 隐藏后的窗口在这些平台上读数不可靠（macOS 可能被误判为缩放态而跳过保存）
-fn hide_and_close(win: &tauri::WebviewWindow) {
+pub(crate) fn hide_and_close(win: &tauri::WebviewWindow) {
     #[cfg(target_os = "windows")]
     let _ = win.hide();
     let _ = win.close();

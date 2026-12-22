@@ -10,6 +10,7 @@ import {
   saveCurrentWindowSnapshot,
   shouldRestoreOnStartup,
   restoreLastClosedWindow,
+  restoreRestartWindowSnapshot,
 } from '@/features/session/closedWindowSession';
 import {
   registerRestoredStagedPath,
@@ -30,6 +31,8 @@ vi.mock('@/core/ipc/commands', () => ({
   loadSession: vi.fn(),
   saveSession: vi.fn().mockResolvedValue(undefined),
   clearSession: vi.fn().mockResolvedValue(undefined),
+  getRestartWindowSnapshot: vi.fn().mockResolvedValue(null),
+  ackRestartWindowSnapshot: vi.fn().mockResolvedValue(undefined),
   pathExists: vi.fn(),
   readDir: vi.fn().mockResolvedValue([]),
   stashDocuments: vi.fn().mockResolvedValue([]),
@@ -233,5 +236,68 @@ describe('从暂存副本恢复的未命名标签', () => {
     expect(ipc.deleteStagedFile).not.toHaveBeenCalledWith(STAGED);
     // 暂存记录保留：下次关闭/增量快照仍能写出 stagedPath，重启后可再次恢复
     expect(getStagedPath(STAGED)).toBe(STAGED);
+  });
+});
+
+describe('更新自动重启专用恢复', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setRestoreSession(false);
+    useWindowStore.setState({ tabs: [], activeKey: null, transferringKeys: [] });
+    useDocumentStore.setState({ documents: new Map() });
+  });
+
+  it('即使关闭 restoreSession 也能恢复标签、原激活标签并确认消费', async () => {
+    vi.mocked(ipc.getRestartWindowSnapshot).mockResolvedValue({
+      window: {
+        seq: 1,
+        explorerRoot: 'C:\\notes',
+        layout: { explorerVisible: true, explorerWidth: 280, outlineVisible: false, outlineWidth: 220 },
+        tabs: [KEY_A, KEY_B].map((key) => ({
+          key,
+          isPinned: false,
+          viewMode: null,
+          sourcePath: key,
+          stagedPath: null,
+          displayName: key.split('\\').pop() ?? key,
+        })),
+        activeKey: KEY_B,
+      },
+      bounds: null,
+      shouldFocus: true,
+    });
+    vi.mocked(ipc.pathExists).mockImplementation(async (path) => ({
+      exists: true,
+      isDir: path === 'C:\\notes',
+    }));
+
+    const restored = await restoreRestartWindowSnapshot();
+
+    expect(restored).toBe(true);
+    expect(useWindowStore.getState().tabs.map((tab) => tab.key)).toEqual([KEY_A, KEY_B]);
+    expect(useWindowStore.getState().activeKey).toBe(KEY_B);
+    expect(ipc.ackRestartWindowSnapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it('无文件标签但有资源管理器目录时仍恢复目录与布局并确认消费', async () => {
+    vi.mocked(ipc.getRestartWindowSnapshot).mockResolvedValue({
+      window: {
+        seq: 0,
+        explorerRoot: 'C:\\workspace',
+        layout: { explorerVisible: true, explorerWidth: 300, outlineVisible: true, outlineWidth: 260 },
+        tabs: [],
+        activeKey: '',
+      },
+      bounds: null,
+      shouldFocus: false,
+    });
+    vi.mocked(ipc.pathExists).mockResolvedValue({ exists: true, isDir: true });
+
+    const restored = await restoreRestartWindowSnapshot();
+
+    expect(restored).toBe(true);
+    expect(useWindowStore.getState().tabs).toEqual([]);
+    expect(ipc.readDir).toHaveBeenCalledWith('C:\\workspace', false);
+    expect(ipc.ackRestartWindowSnapshot).toHaveBeenCalledTimes(1);
   });
 });

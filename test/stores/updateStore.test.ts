@@ -19,6 +19,9 @@ vi.mock('../../src/core/ipc/commands', () => ({
   getBoardFontPackStatus: vi.fn(),
   downloadFontPack: vi.fn(),
   downloadBoardFontPack: vi.fn(),
+  getDesktopUpdateStatus: vi.fn(),
+  beginDesktopUpdate: vi.fn(),
+  releaseDesktopUpdate: vi.fn(),
 }));
 
 vi.mock('@tauri-apps/api/core', async (importOriginal) => ({
@@ -73,6 +76,9 @@ describe('useUpdateStore 状态管理与检查逻辑', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(ipc.saveSettings).mockResolvedValue(1);
+    vi.mocked(ipc.getDesktopUpdateStatus).mockResolvedValue({ state: 'idle' });
+    vi.mocked(ipc.beginDesktopUpdate).mockResolvedValue({ state: 'updating', ownerLabel: 'nb-main', phase: 'components' });
+    vi.mocked(ipc.releaseDesktopUpdate).mockResolvedValue(undefined);
     vi.mocked(ipc.getFontPackStatus).mockResolvedValue(missingCore);
     vi.mocked(ipc.refreshFontPackStatus).mockResolvedValue(missingCore);
     vi.mocked(ipc.getBoardFontPackStatus).mockResolvedValue(missingBoard);
@@ -98,6 +104,7 @@ describe('useUpdateStore 状态管理与检查逻辑', () => {
       updatingKey: null,
       componentErrors: {},
       batch: null,
+      desktopUpdateLock: { state: 'idle' },
     });
   });
 

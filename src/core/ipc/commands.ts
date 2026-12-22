@@ -32,6 +32,10 @@ import type {
   StagingDocument,
   StagingResult,
   SessionSnapshot,
+  RestartWindowSnapshot,
+  DesktopUpdateLockStatus,
+  DesktopUpdatePhase,
+  WindowUpdatePrepareReport,
   ListRecentResponse,
   FontPackStatus,
   BoardFontPackStatus,
@@ -487,6 +491,16 @@ export function clearSession(): Promise<void> {
   return invoke<void>('clear_session');
 }
 
+/** 非破坏读取本窗口的更新重启恢复快照（消费完成后需调用 ackRestartWindowSnapshot）。 */
+export function getRestartWindowSnapshot(): Promise<RestartWindowSnapshot | null> {
+  return invoke<RestartWindowSnapshot | null>('get_restart_window_snapshot');
+}
+
+/** 确认本窗口已完成更新重启恢复快照消费。 */
+export function ackRestartWindowSnapshot(): Promise<void> {
+  return invoke<void>('ack_restart_window_snapshot');
+}
+
 export function listRecent(): Promise<ListRecentResponse> {
   return invoke<ListRecentResponse>('list_recent');
 }
@@ -544,6 +558,26 @@ export function stageDesktopUpdate(version: string, channel: UpdateChannel): Pro
 
 export function applyDesktopUpdate(id: string): Promise<void> {
   return invoke<void>('apply_desktop_update', { id });
+}
+
+/** 查询进程级桌面更新锁权威状态。 */
+export function getDesktopUpdateStatus(): Promise<DesktopUpdateLockStatus> {
+  return invoke<DesktopUpdateLockStatus>('get_desktop_update_status');
+}
+
+/** 申请或推进当前窗口持有的桌面更新锁。 */
+export function beginDesktopUpdate(phase: DesktopUpdatePhase, version?: string | null): Promise<DesktopUpdateLockStatus> {
+  return invoke<DesktopUpdateLockStatus>('begin_desktop_update', { phase, version: version ?? null });
+}
+
+/** 释放当前窗口持有的桌面更新锁。 */
+export function releaseDesktopUpdate(): Promise<void> {
+  return invoke<void>('release_desktop_update');
+}
+
+/** 向后端上报本窗口的更新前准备结果与快照。 */
+export function reportDesktopUpdatePrepare(report: WindowUpdatePrepareReport): Promise<void> {
+  return invoke<void>('report_desktop_update_prepare', { report });
 }
 
 // 使用系统默认浏览器打开外部超链接

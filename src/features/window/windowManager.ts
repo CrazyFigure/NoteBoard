@@ -16,8 +16,17 @@ import {
   onDragDrop,
   onTransferAvailable,
   onTabDragState,
+  onDesktopUpdateState,
+  onUpdatePrepareRequest,
+  onUpdatePrepareAborted,
 } from '../../core/ipc/events';
-import type { OpenRequestDto, TransferredDocument, WindowBootDto, TabTransferTarget } from '../../core/ipc/types';
+import type {
+  OpenRequestDto,
+  TransferredDocument,
+  UpdatePrepareRequest,
+  WindowBootDto,
+  TabTransferTarget,
+} from '../../core/ipc/types';
 import { openDocument } from '../editor-code/orchestration/openDocument';
 import { useWindowStore, type Tab } from '../../stores/windowStore';
 import { useDocumentStore } from '../../stores/documentStore';
@@ -28,7 +37,14 @@ import { dirnameOf } from '../explorer/pathUtils';
 import { stashPendingDocuments } from '../staging/stagingManager';
 import { showToast } from '../../stores/toastStore';
 import { hasUnsavedWork } from '../staging/stagingPolicy';
-import { saveCurrentWindowSnapshot, ensureWritableContent } from '../session/closedWindowSession';
+import {
+  saveCurrentWindowSnapshot,
+  ensureWritableContent,
+  freezeSnapshotTrackingForUpdate,
+  resumeSnapshotTracking,
+  buildWindowSnapshotForRestart,
+} from '../session/closedWindowSession';
+import { useUpdateStore } from '../../stores/updateStore';
 // 🔴 N05：统一异步关闭协调器（可等待：停止接纳→排空写队列→注销归属）
 import { disposeTabLifecycleAsync } from '../../stores/windowStore';
 import { getEditorCapabilities } from '../../core/editor/editorRegistry';
@@ -42,7 +58,7 @@ import { captureTextDiff, restoreTextDiff, clearTextDiffTransfer, type TextDiffS
 import { nativeTabInsertionAnchor } from './tabDropTarget';
 import { settleCompactModeBeforeClose } from './compactMode';
 import { IS_WEB, IS_NATIVE_MOBILE } from '../../core/platform';
-import { drainDocumentWrites } from '../session/documentSession';
+import { drainDocumentWrites, flushDocument } from '../session/documentSession';
 import { markTabArriving, resetTabDragFeedback, setNativeTabDragInfo, setNativeTabDragPoint } from './tabDragFeedback';
 import {
   acquireBootCoordinator,
@@ -285,8 +301,82 @@ let unlistenFocusTab: (() => void) | null = null;
 let unlistenDragDrop: (() => void) | null = null;
 let unlistenTransferAvailable: (() => void) | null = null;
 let unlistenTabDragState: (() => void) | null = null;
+let unlistenDesktopUpdateState: (() => void) | null = null;
+let unlistenUpdatePrepareRequest: (() => void) | null = null;
+let unlistenUpdatePrepareAborted: (() => void) | null = null;
 let unlistenTransferEvents: Array<() => void> = [];
 let reconcileTimer: ReturnType<typeof setInterval> | null = null;
+// 更新准备阶段冻结标记：冻结期间拦截所有窗口的键盘输入与快捷键，中止后恢复。
+let updatePrepareFrozen = false;
+
+const preventInputDuringUpdate = (event: KeyboardEvent): void => {
+  event.preventDefault();
+  event.stopImmediatePropagation();
+};
+
+/** 切换更新准备阶段的输入与快照追踪冻结态。 */
+function setUpdatePrepareFrozen(frozen: boolean): void {
+  if (updatePrepareFrozen === frozen) return;
+  updatePrepareFrozen = frozen;
+  if (frozen) {
+    window.addEventListener('keydown', preventInputDuringUpdate, true);
+  } else {
+    window.removeEventListener('keydown', preventInputDuringUpdate, true);
+    resumeSnapshotTracking();
+  }
+}
+
+/** 响应 Rust 下发的更新准备请求：冻结输入、刷盘排空、检查未保存并上报窗口快照。 */
+async function handleUpdatePrepareRequest(request: UpdatePrepareRequest): Promise<void> {
+  const { prepareId } = request;
+  const tabStore = useWindowStore.getState();
+  if (tabStore.transferringKeys.length > 0) {
+    await ipc.reportDesktopUpdatePrepare({
+      prepareId,
+      ok: false,
+      error: '标签正在移动，请完成后再重试更新',
+    }).catch(() => {});
+    return;
+  }
+  if (tabStore.isWindowClosing || pendingWindowClose) {
+    await ipc.reportDesktopUpdatePrepare({
+      prepareId,
+      ok: false,
+      error: '有窗口正在关闭，请稍后重试更新',
+    }).catch(() => {});
+    return;
+  }
+
+  setUpdatePrepareFrozen(true);
+  try {
+    await freezeSnapshotTrackingForUpdate();
+    const tabs = useWindowStore.getState().tabs;
+    await Promise.all(tabs.map((tab) => flushDocument(tab.key, 'close')));
+    await Promise.all(tabs.map((tab) => drainDocumentWrites(tab.key)));
+    const unsavedTabs = useWindowStore.getState().tabs.filter((tab) => hasUnsavedWork(tab.key));
+    if (unsavedTabs.length > 0) {
+      setUpdatePrepareFrozen(false);
+      await ipc.reportDesktopUpdatePrepare({
+        prepareId,
+        ok: false,
+        unsavedNames: unsavedTabs.map((tab) => tab.displayName),
+      }).catch(() => {});
+      return;
+    }
+    await ipc.reportDesktopUpdatePrepare({
+      prepareId,
+      ok: true,
+      window: buildWindowSnapshotForRestart(),
+    });
+  } catch (error) {
+    setUpdatePrepareFrozen(false);
+    await ipc.reportDesktopUpdatePrepare({
+      prepareId,
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+    }).catch(() => {});
+  }
+}
 // 🔴 N07：事件监听建立代际——StrictMode 快速卸载/重挂载时，旧 start 的迟到
 //    监听 Promise 不写入模块句柄（否则覆盖新监听造成泄漏/幽灵回调）
 let listenersEpoch = 0;
@@ -351,6 +441,31 @@ export async function startEventListeners(): Promise<void> {
     const unlisten = await onTabDragState(setNativeTabDragInfo);
     if (!accept(epoch)) { unlisten(); return; }
     unlistenTabDragState = unlisten;
+  }
+
+  // 桌面端：同步进程级更新锁状态，并响应多窗口更新准备与解冻广播。
+  if (!IS_WEB && !IS_NATIVE_MOBILE) {
+    if (!unlistenDesktopUpdateState) {
+      const unlisten = await onDesktopUpdateState((status) => {
+        useUpdateStore.getState().setDesktopUpdateLock(status);
+      });
+      if (!accept(epoch)) { unlisten(); return; }
+      unlistenDesktopUpdateState = unlisten;
+    }
+    if (!unlistenUpdatePrepareRequest) {
+      const unlisten = await onUpdatePrepareRequest((request) => {
+        void handleUpdatePrepareRequest(request);
+      });
+      if (!accept(epoch)) { unlisten(); return; }
+      unlistenUpdatePrepareRequest = unlisten;
+    }
+    if (!unlistenUpdatePrepareAborted) {
+      const unlisten = await onUpdatePrepareAborted(() => {
+        setUpdatePrepareFrozen(false);
+      });
+      if (!accept(epoch)) { unlisten(); return; }
+      unlistenUpdatePrepareAborted = unlisten;
+    }
   }
 
   // 拖拽：内部票据交给迁移，外部文件进入原有可靠打开队列。
@@ -472,6 +587,16 @@ export async function startEventListeners(): Promise<void> {
 export function stopEventListeners(): void {
   unlistenTabDragState?.();
   unlistenTabDragState = null;
+  unlistenDesktopUpdateState?.();
+  unlistenDesktopUpdateState = null;
+  unlistenUpdatePrepareRequest?.();
+  unlistenUpdatePrepareRequest = null;
+  unlistenUpdatePrepareAborted?.();
+  unlistenUpdatePrepareAborted = null;
+  if (updatePrepareFrozen) {
+    updatePrepareFrozen = false;
+    window.removeEventListener('keydown', preventInputDuringUpdate, true);
+  }
   resetTabDragFeedback();
   transferBusinessReady = false;
   unlistenTransferAvailable?.();
@@ -549,6 +674,18 @@ async function showWindowForCloseConfirmation(): Promise<void> {
 async function prepareCurrentWindowClose(): Promise<void> {
   const tabStore = useWindowStore.getState();
   const label = getCurrentWindow().label;
+  // 应用更新准备、安装、重启或本窗口正在下载更新期间拦截手动关闭，避免破坏多窗口重启协调。
+  const updateLock = useUpdateStore.getState().desktopUpdateLock;
+  const blocksClose = updateLock.state === 'restarting'
+    || (updateLock.state === 'updating' && (
+      updateLock.phase === 'preparing'
+      || updateLock.phase === 'installing'
+      || (updateLock.phase === 'downloading' && updateLock.ownerLabel === label)
+    ));
+  if (blocksClose) {
+    showToast('正在更新应用，请稍候', 'warning');
+    return;
+  }
   // 迁移未提交时仍可能持有唯一正文；窗口级关闭也必须遵守标签迁移保护。
   if (tabStore.transferringKeys.length > 0) {
     showToast('标签正在移动，请完成后再关闭窗口', 'warning');

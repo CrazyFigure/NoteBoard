@@ -1,17 +1,19 @@
 //! 桌面一键更新。只从官方发布渠道下载与本机安装方式匹配的签名附件。
 
 use std::{
+    collections::{HashMap, HashSet},
     fs,
     io::{BufRead, BufReader},
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use minisign_verify::{PublicKey, Signature};
-use tauri::{AppHandle, Manager, WebviewWindow};
-use tokio::sync::Mutex as AsyncMutex;
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tokio::sync::Notify;
 
 use super::commands::{
     build_direct_http_client, build_update_http_client, download_installer_with_fallback,
@@ -19,13 +21,80 @@ use super::commands::{
 };
 use super::stable_version;
 use crate::{
+    dto::TransferState,
     release_channel::{ReleaseChannel, GITHUB_DOWNLOAD_BASE},
+    session::{RestartWindowBounds, RestartWindowSnapshot, SessionWindow, UpdateRestartSession},
     state::AppState,
 };
 
 // 正式构建由发布工作流嵌入公钥；开发版和没有签名配置的发行版仅提供手动下载。
 const PUBLIC_KEY: Option<&str> = option_env!("NOTEBOARD_UPDATE_PUBLIC_KEY");
 const SIGNATURE_TIMEOUT: Duration = Duration::from_secs(40);
+/// 等待所有窗口完成刷盘与状态上报的总超时上限。
+const PREPARE_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// 进程级更新锁状态广播事件名。
+pub const DESKTOP_UPDATE_STATE_EVENT: &str = "nb://desktop-update-state";
+/// Rust 向各窗口定向下发的更新前准备请求事件名。
+pub const UPDATE_PREPARE_REQUEST_EVENT: &str = "nb://update-prepare-request";
+/// 更新准备中止/失败后广播解冻事件名。
+pub const UPDATE_PREPARE_ABORTED_EVENT: &str = "nb://update-prepare-aborted";
+
+/// 允许前端主动申请的更新阶段名。
+const VALID_UPDATE_PHASES: &[&str] = &["components", "downloading", "preparing", "installing"];
+
+/// 进程级桌面更新锁权威状态（通过 IPC 查询与广播同步给所有窗口）。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "kebab-case")]
+pub enum DesktopUpdateLockStatus {
+    Idle,
+    #[serde(rename_all = "camelCase")]
+    Updating {
+        owner_label: String,
+        phase: String,
+        version: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Restarting {
+        owner_label: String,
+        version: Option<String>,
+    },
+}
+
+impl Default for DesktopUpdateLockStatus {
+    fn default() -> Self {
+        Self::Idle
+    }
+}
+
+/// 广播给各窗口的更新准备请求载荷。
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdatePrepareRequest {
+    prepare_id: String,
+    owner_label: String,
+}
+
+/// 广播给各窗口的更新准备中止载荷。
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdatePrepareAborted {
+    prepare_id: String,
+}
+
+/// 各窗口完成刷盘与校验后上报的结果。
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowUpdatePrepareReport {
+    pub prepare_id: String,
+    pub ok: bool,
+    #[serde(default)]
+    pub unsaved_names: Vec<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub window: Option<SessionWindow>,
+}
 
 #[derive(Clone, Copy)]
 enum PackageKind {
@@ -122,6 +191,7 @@ pub(super) fn package_for_release(app: &AppHandle, tag: &str) -> Option<String> 
 struct PreparedUpdate {
     id: String,
     owner: String,
+    version: String,
     kind: PackageKind,
     file: PathBuf,
     signature: Signature,
@@ -129,8 +199,253 @@ struct PreparedUpdate {
     _directory: tempfile::TempDir,
 }
 
+/// 执行阻塞校验与安装时的轻量副本，不跨锁持有 PreparedUpdate。
+struct PreparedPackageMeta {
+    id: String,
+    version: String,
+    kind: PackageKind,
+    file: PathBuf,
+    signature: Signature,
+}
+
+/// 进行中的多窗口准备协调会话。
+struct PendingPrepareSession {
+    prepare_id: String,
+    owner_label: String,
+    expected_windows: HashSet<String>,
+    reports: HashMap<String, WindowUpdatePrepareReport>,
+    owner_closed: bool,
+    notify: Arc<Notify>,
+}
+
+impl PendingPrepareSession {
+    /// 判断准备阶段是否已收到终止条件（失败、发起窗口销毁，或所有存活窗口均已回报）。
+    fn is_finished(&self) -> bool {
+        self.owner_closed
+            || self.reports.values().any(|r| !r.ok)
+            || self
+                .expected_windows
+                .iter()
+                .all(|label| self.reports.contains_key(label))
+    }
+}
+
+/// 进程级更新锁与协调状态机（同步短锁内执行，绝不跨 await 持有）。
 #[derive(Default)]
-pub struct DesktopUpdateState(AsyncMutex<Option<PreparedUpdate>>);
+struct DesktopUpdateCoordinator {
+    status: DesktopUpdateLockStatus,
+    prepared: Option<PreparedUpdate>,
+    active_prepare: Option<PendingPrepareSession>,
+    downloading: bool,
+    applying: bool,
+}
+
+impl DesktopUpdateCoordinator {
+    /// 申请或推进更新锁；Restarting 与他窗 Updating 一律拒绝。
+    fn try_begin(
+        &mut self,
+        label: &str,
+        phase: &str,
+        version: Option<String>,
+    ) -> Result<DesktopUpdateLockStatus, String> {
+        if !VALID_UPDATE_PHASES.contains(&phase) {
+            return Err(format!("无效的更新阶段：{phase}"));
+        }
+        match &self.status {
+            DesktopUpdateLockStatus::Restarting { .. } => {
+                return Err("应用正在重启以完成更新，请稍候".into());
+            }
+            DesktopUpdateLockStatus::Updating { owner_label, .. } if owner_label != label => {
+                return Err("其他窗口正在执行更新，无法重复更新".into());
+            }
+            _ => {}
+        }
+        self.status = DesktopUpdateLockStatus::Updating {
+            owner_label: label.to_string(),
+            phase: phase.to_string(),
+            version,
+        };
+        Ok(self.status.clone())
+    }
+
+    /// 释放本窗口持有的锁；Restarting、下载中或应用中不允许提前释放。
+    fn release(&mut self, label: &str) -> Result<Option<DesktopUpdateLockStatus>, String> {
+        match &self.status {
+            DesktopUpdateLockStatus::Restarting { .. } => {
+                return Err("应用正在重启以完成更新，无法释放更新锁".into());
+            }
+            DesktopUpdateLockStatus::Idle => return Ok(None),
+            DesktopUpdateLockStatus::Updating { owner_label, .. } => {
+                if owner_label != label {
+                    return Err("仅发起更新的窗口可以释放更新锁".into());
+                }
+                if self.downloading || self.applying {
+                    return Err("当前更新操作尚在执行中，无法释放更新锁".into());
+                }
+            }
+        }
+        self.status = DesktopUpdateLockStatus::Idle;
+        Ok(Some(self.status.clone()))
+    }
+
+    /// 强制把状态回滚到 Idle（仅内部下载/准备/安装失败路径调用）。
+    fn reset_to_idle(&mut self) -> DesktopUpdateLockStatus {
+        self.downloading = false;
+        self.applying = false;
+        self.active_prepare = None;
+        if !matches!(self.status, DesktopUpdateLockStatus::Restarting { .. }) {
+            self.status = DesktopUpdateLockStatus::Idle;
+        }
+        self.status.clone()
+    }
+
+    /// 记录某个窗口的准备结果，并在达到终止条件时返回待唤醒通知器。
+    fn record_prepare_report(
+        &mut self,
+        label: &str,
+        report: WindowUpdatePrepareReport,
+    ) -> Result<Option<Arc<Notify>>, String> {
+        let Some(session) = self.active_prepare.as_mut() else {
+            return Err("当前没有进行中的更新准备任务".into());
+        };
+        if session.prepare_id != report.prepare_id {
+            return Err("更新准备任务已过期".into());
+        }
+        if !session.expected_windows.contains(label) {
+            return Err("当前窗口不在本次更新准备范围内".into());
+        }
+        session.reports.insert(label.to_string(), report);
+        Ok(session.is_finished().then(|| session.notify.clone()))
+    }
+
+    /// 处理窗口销毁：移除准备等待中的窗口，并清理组件阶段的孤儿锁。
+    fn handle_window_destroyed(
+        &mut self,
+        label: &str,
+    ) -> (Option<Arc<Notify>>, Option<DesktopUpdateLockStatus>) {
+        let mut notify = None;
+        if let Some(session) = self.active_prepare.as_mut() {
+            let mut changed = session.expected_windows.remove(label);
+            if session.owner_label == label {
+                session.owner_closed = true;
+                changed = true;
+            }
+            if changed && session.is_finished() {
+                notify = Some(session.notify.clone());
+            }
+        }
+        let released = match &self.status {
+            DesktopUpdateLockStatus::Updating {
+                owner_label, phase, ..
+            } if owner_label == label && phase == "components" && !self.downloading && !self.applying => {
+                self.status = DesktopUpdateLockStatus::Idle;
+                Some(self.status.clone())
+            }
+            _ => None,
+        };
+        (notify, released)
+    }
+}
+
+#[derive(Default)]
+pub struct DesktopUpdateState {
+    coord: Mutex<DesktopUpdateCoordinator>,
+}
+
+/// 在锁外广播当前更新锁状态给所有存活窗口。
+fn emit_lock_status(app: &AppHandle, status: &DesktopUpdateLockStatus) {
+    let _ = app.emit(DESKTOP_UPDATE_STATE_EVENT, status);
+}
+
+/// 在锁外广播更新准备中止事件，通知所有已冻结窗口恢复输入与快照追踪。
+fn emit_prepare_aborted(app: &AppHandle, prepare_id: &str) {
+    let _ = app.emit(
+        UPDATE_PREPARE_ABORTED_EVENT,
+        &UpdatePrepareAborted {
+            prepare_id: prepare_id.to_string(),
+        },
+    );
+}
+
+/// 查询当前进程级桌面更新锁状态。
+#[tauri::command]
+pub fn get_desktop_update_status(state: tauri::State<'_, DesktopUpdateState>) -> DesktopUpdateLockStatus {
+    state
+        .coord
+        .lock()
+        .map(|coord| coord.status.clone())
+        .unwrap_or_default()
+}
+
+/// 申请或推进当前窗口持有的桌面更新锁（用于组件更新批次与跨窗口互斥）。
+#[tauri::command]
+pub fn begin_desktop_update(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: tauri::State<'_, DesktopUpdateState>,
+    phase: String,
+    version: Option<String>,
+) -> Result<DesktopUpdateLockStatus, String> {
+    let next = {
+        let mut coord = state.coord.lock().map_err(|e| e.to_string())?;
+        coord.try_begin(window.label(), &phase, version)?
+    };
+    emit_lock_status(&app, &next);
+    Ok(next)
+}
+
+/// 释放当前窗口持有的桌面更新锁。
+#[tauri::command]
+pub fn release_desktop_update(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: tauri::State<'_, DesktopUpdateState>,
+) -> Result<(), String> {
+    let next = {
+        let mut coord = state.coord.lock().map_err(|e| e.to_string())?;
+        coord.release(window.label())?
+    };
+    if let Some(status) = next {
+        emit_lock_status(&app, &status);
+    }
+    Ok(())
+}
+
+/// 接收单个窗口对更新准备请求的回报。
+#[tauri::command]
+pub fn report_desktop_update_prepare(
+    window: WebviewWindow,
+    state: tauri::State<'_, DesktopUpdateState>,
+    report: WindowUpdatePrepareReport,
+) -> Result<(), String> {
+    let notify = {
+        let mut coord = state.coord.lock().map_err(|e| e.to_string())?;
+        coord.record_prepare_report(window.label(), report)?
+    };
+    if let Some(notify) = notify {
+        notify.notify_waiters();
+    }
+    Ok(())
+}
+
+/// 窗口销毁时通知更新协调器：避免准备等待挂起或组件更新锁永久滞留。
+pub fn on_window_destroyed(app: &AppHandle, label: &str) {
+    let Some(state) = app.try_state::<DesktopUpdateState>() else {
+        return;
+    };
+    let (notify, released) = {
+        let Ok(mut coord) = state.coord.lock() else {
+            return;
+        };
+        coord.handle_window_destroyed(label)
+    };
+    if let Some(notify) = notify {
+        notify.notify_waiters();
+    }
+    if let Some(status) = released {
+        emit_lock_status(app, &status);
+    }
+}
 
 /// 使用 Tauri 签名格式流式校验发布包与签名中绑定的文件名。
 fn verify_package(
@@ -209,94 +524,475 @@ pub async fn stage_desktop_update(
     let tag = format!("v{version}");
     let name = package_for_release(&app, &tag).ok_or("当前安装方式暂不可一键更新")?;
     let kind = PackageKind::running(&app).ok_or("无法识别当前安装方式")?;
-    let state = app.state::<DesktopUpdateState>();
-    let mut pending = state.0.try_lock().map_err(|_| "已有更新任务正在执行")?;
-    // 用户修复未保存文档后重试时，仍可使用本窗口已校验的更新包。
-    if let Some(prepared) = pending
-        .as_ref()
-        .filter(|item| item.owner == window.label() && item.file.ends_with(&name))
-    {
-        return Ok(prepared.id.clone());
+    let owner_label = window.label().to_string();
+
+    // 抢占更新锁并检查是否可复用已校验的同版本更新包。
+    let (reused_id, lock_status) = {
+        let state = app.state::<DesktopUpdateState>();
+        let mut coord = state.coord.lock().map_err(|e| e.to_string())?;
+        if coord.downloading || coord.applying {
+            return Err("已有更新任务正在执行".into());
+        }
+        let status = coord.try_begin(&owner_label, "downloading", Some(version.clone()))?;
+        if let Some(prepared) = coord
+            .prepared
+            .as_mut()
+            .filter(|item| item.file.ends_with(&name))
+        {
+            // 用户修复未保存文档或换到另一窗口重试时，直接复用已校验的包并转移持锁者。
+            prepared.owner = owner_label.clone();
+            (Some(prepared.id.clone()), status)
+        } else {
+            coord.downloading = true;
+            (None, status)
+        }
+    };
+    emit_lock_status(&app, &lock_status);
+    if let Some(id) = reused_id {
+        return Ok(id);
     }
-    let cache = update_cache_dir();
-    fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
-    let directory = tempfile::tempdir_in(cache).map_err(|e| e.to_string())?;
-    let file = directory.path().join(&name);
-    let url = ReleaseChannel::from_setting(&channel)
-        .rewrite_download_url(&format!("{GITHUB_DOWNLOAD_BASE}{tag}/{name}"));
-    let signature = download_signature(&format!("{url}.sig")).await?;
-    download_installer_with_fallback(&app, &url, &file, None).await?;
-    let (signature, file) = tauri::async_runtime::spawn_blocking(move || {
-        verify_package(&file, &name, &signing_key()?, &signature)?;
-        Ok::<_, String>((signature, file))
-    })
-    .await
-    .map_err(|e| e.to_string())??;
+
+    let download_result = async {
+        let cache = update_cache_dir();
+        fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
+        let directory = tempfile::tempdir_in(cache).map_err(|e| e.to_string())?;
+        let file = directory.path().join(&name);
+        let url = ReleaseChannel::from_setting(&channel)
+            .rewrite_download_url(&format!("{GITHUB_DOWNLOAD_BASE}{tag}/{name}"));
+        let signature = download_signature(&format!("{url}.sig")).await?;
+        download_installer_with_fallback(&app, &url, &file, None).await?;
+        let verify_name = name.clone();
+        let (signature, file) = tauri::async_runtime::spawn_blocking(move || {
+            verify_package(&file, &verify_name, &signing_key()?, &signature)?;
+            Ok::<_, String>((signature, file))
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        Ok::<_, String>((directory, file, signature))
+    }
+    .await;
+
+    let (directory, file, signature) = match download_result {
+        Ok(result) => result,
+        Err(error) => {
+            let idle = {
+                let state = app.state::<DesktopUpdateState>();
+                let mut coord = state.coord.lock().map_err(|e| e.to_string())?;
+                coord.reset_to_idle()
+            };
+            emit_lock_status(&app, &idle);
+            return Err(error);
+        }
+    };
+
+    // 下载期间若发起窗口已被销毁，立即释放更新锁并返回错误，避免孤儿锁阻塞其他窗口。
+    if app.get_webview_window(&owner_label).is_none() {
+        let idle = {
+            let state = app.state::<DesktopUpdateState>();
+            let mut coord = state.coord.lock().map_err(|e| e.to_string())?;
+            coord.reset_to_idle()
+        };
+        emit_lock_status(&app, &idle);
+        return Err("发起更新的窗口已关闭".into());
+    }
+
     let id = uuid::Uuid::new_v4().to_string();
-    *pending = Some(PreparedUpdate {
-        id: id.clone(),
-        owner: window.label().into(),
-        kind,
-        file,
-        signature,
-        _directory: directory,
-    });
+    {
+        let state = app.state::<DesktopUpdateState>();
+        let mut coord = state.coord.lock().map_err(|e| e.to_string())?;
+        coord.downloading = false;
+        coord.prepared = Some(PreparedUpdate {
+            id: id.clone(),
+            owner: owner_label,
+            version,
+            kind,
+            file,
+            signature,
+            _directory: directory,
+        });
+    }
     Ok(id)
 }
 
-/// 最后一次核对窗口和文档状态。会话只恢复最近一个窗口，避免更新时丢失其他窗口的会话。
-fn check_restart_ready(app: &AppHandle) -> Result<(), String> {
-    let state = app.state::<Mutex<AppState>>();
-    let state = state.lock().map_err(|e| e.to_string())?;
-    if state.documents.values().any(|doc| doc.is_dirty) {
-        return Err("请先保存未保存的文档，再重试更新".into());
+/// 组装未保存文档提示文案，区分是否全部集中在其他窗口。
+fn format_unsaved_error(owner_label: &str, unsaved_by_window: &[(String, Vec<String>)]) -> String {
+    let mut names = Vec::new();
+    let mut only_others = true;
+    for (label, items) in unsaved_by_window {
+        if label == owner_label {
+            only_others = false;
+        }
+        names.extend(items.iter().cloned());
     }
-    if state.windows.len() != 1 {
-        return Err("请先关闭其他 NoteBoard 窗口，再重试更新".into());
+    let preview: Vec<String> = names.into_iter().take(3).collect();
+    let detail = if preview.is_empty() {
+        String::new()
+    } else {
+        format!("（{}）", preview.join("、"))
+    };
+    if only_others {
+        format!("请先保存其他窗口中未保存的文档{detail}，再重试更新")
+    } else {
+        format!("请先保存未保存的文档{detail}，再重试更新")
     }
-    Ok(())
 }
 
-/// 暂存完成后才冻结会话并应用。安装失败保留已下载的包，允许安全重试。
+/// 读取桌面窗口的物理像素几何信息（跳过最小化或离屏异常坐标）。
+fn capture_window_bounds(win: &WebviewWindow) -> Option<RestartWindowBounds> {
+    if win.is_minimized().unwrap_or(false) {
+        return None;
+    }
+    let maximized = win.is_maximized().unwrap_or(false);
+    let size = win.inner_size().ok()?;
+    let pos = win.outer_position().ok()?;
+    if size.width < 360 || size.height < 240 || pos.x <= -10_000 || pos.y <= -10_000 {
+        return None;
+    }
+    Some(RestartWindowBounds {
+        x: pos.x,
+        y: pos.y,
+        width: size.width,
+        height: size.height,
+        maximized,
+    })
+}
+
+/// 失败回滚统一出口：按需广播解冻，重置锁为 Idle（保留已校验更新包供重试）。
+fn rollback_apply(app: &AppHandle, prepare_id: Option<&str>) {
+    if let Some(pid) = prepare_id {
+        emit_prepare_aborted(app, pid);
+    }
+    let idle = {
+        let state = app.state::<DesktopUpdateState>();
+        let Ok(mut coord) = state.coord.lock() else {
+            return;
+        };
+        coord.reset_to_idle()
+    };
+    emit_lock_status(app, &idle);
+}
+
+/// 协调所有存活窗口完成刷盘与快照上报，校验通过后写入重启快照、执行安装并统一关闭全部窗口。
 #[tauri::command]
 pub async fn apply_desktop_update(
     app: AppHandle,
     window: WebviewWindow,
     id: String,
 ) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    let owner_label = window.label().to_string();
+
+    // 1. 校验持锁归属与已准备包元信息，锁定 applying 标记防止并发重复调用。
+    let meta = {
         let state = app.state::<DesktopUpdateState>();
-        let mut pending = state.0.try_lock().map_err(|_| "已有更新任务正在执行")?;
-        let update = pending
-            .as_ref()
-            .filter(|item| item.id == id && item.owner == window.label())
-            .ok_or("请重新准备当前窗口的更新包")?;
-        let name = update
-            .file
-            .file_name()
-            .and_then(|name| name.to_str())
-            .ok_or("更新包文件名无效")?;
-        if let Err(error) = verify_package(&update.file, name, &signing_key()?, &update.signature) {
-            // 缓存损坏时丢弃，以便下一次点击重新下载，而不是反复校验同一个坏包。
-            *pending = None;
-            return Err(error);
+        let mut coord = state.coord.lock().map_err(|e| e.to_string())?;
+        if matches!(coord.status, DesktopUpdateLockStatus::Restarting { .. }) {
+            return Err("应用正在重启以完成更新，请稍候".into());
         }
-        check_restart_ready(&app)?;
-        install(&app, update).map_err(|e| format!("无法安装更新：{e}"))?;
-        *pending = None;
-        // Windows 的安装器或更新助手负责在旧进程退出后启动；Unix 保留 Tauri 的退出清理流程。
-        #[cfg(windows)]
-        app.exit(0);
-        #[cfg(not(windows))]
-        app.request_restart();
-        Ok(())
+        if matches!(
+            &coord.status,
+            DesktopUpdateLockStatus::Updating { owner_label: holder, .. } if holder != &owner_label
+        ) {
+            return Err("其他窗口正在执行更新，无法重复更新".into());
+        }
+        if coord.downloading || coord.applying {
+            return Err("已有更新任务正在执行".into());
+        }
+        let meta = {
+            let update = coord
+                .prepared
+                .as_ref()
+                .filter(|item| item.id == id && item.owner == owner_label)
+                .ok_or("请重新准备当前窗口的更新包")?;
+            PreparedPackageMeta {
+                id: update.id.clone(),
+                version: update.version.clone(),
+                kind: update.kind,
+                file: update.file.clone(),
+                signature: update.signature.clone(),
+            }
+        };
+        coord.applying = true;
+        meta
+    };
+
+    // 2. 安装前再次校验签名；缓存损坏时丢弃以便下次重新下载。
+    let verify_file = meta.file.clone();
+    let verify_sig = meta.signature.clone();
+    let verify_result = tauri::async_runtime::spawn_blocking(move || {
+        let name = verify_file
+            .file_name()
+            .and_then(|value| value.to_str())
+            .ok_or("更新包文件名无效")?;
+        verify_package(&verify_file, name, &signing_key()?, &verify_sig)
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+    if let Err(error) = verify_result {
+        let idle = {
+            let state = app.state::<DesktopUpdateState>();
+            let mut coord = state.coord.lock().map_err(|e| e.to_string())?;
+            coord.prepared = None;
+            coord.reset_to_idle()
+        };
+        emit_lock_status(&app, &idle);
+        return Err(error);
+    }
+
+    // 3. 推进到 preparing 阶段并检查所有存活窗口与迁移状态。
+    let preparing_status = {
+        let state = app.state::<DesktopUpdateState>();
+        let mut coord = state.coord.lock().map_err(|e| e.to_string())?;
+        coord.try_begin(&owner_label, "preparing", Some(meta.version.clone()))?
+    };
+    emit_lock_status(&app, &preparing_status);
+
+    let (ordered_windows, last_active_label) = {
+        let app_state = app.state::<Mutex<AppState>>();
+        let s = app_state.lock().map_err(|e| e.to_string())?;
+        if s.transfers
+            .values()
+            .any(|t| matches!(t.state, TransferState::Preparing | TransferState::TargetPrepared))
+        {
+            drop(s);
+            rollback_apply(&app, None);
+            return Err("标签正在移动，请完成后再重试更新".into());
+        }
+        let mut windows: Vec<(u32, String, bool)> = s
+            .windows
+            .values()
+            .filter(|w| !s.is_closing(&w.label))
+            .map(|w| (w.seq, w.label.clone(), w.is_ready))
+            .collect();
+        if windows.iter().any(|(_, _, is_ready)| !*is_ready) {
+            drop(s);
+            rollback_apply(&app, None);
+            return Err("有窗口正在初始化，请稍后重试更新".into());
+        }
+        windows.sort_by_key(|(seq, label, _)| (*seq, label.clone()));
+        let last_active = s.last_active_window().cloned();
+        (windows.into_iter().map(|(_, label, _)| label).collect::<Vec<_>>(), last_active)
+    };
+
+    if ordered_windows.is_empty() {
+        rollback_apply(&app, None);
+        return Err("未找到可准备更新的活动窗口".into());
+    }
+
+    // 4. 创建跨窗口准备会话并向所有存活窗口定向发送准备请求。
+    let prepare_id = uuid::Uuid::new_v4().to_string();
+    let notify = Arc::new(Notify::new());
+    {
+        let state = app.state::<DesktopUpdateState>();
+        let mut coord = state.coord.lock().map_err(|e| e.to_string())?;
+        coord.active_prepare = Some(PendingPrepareSession {
+            prepare_id: prepare_id.clone(),
+            owner_label: owner_label.clone(),
+            expected_windows: ordered_windows.iter().cloned().collect(),
+            reports: HashMap::new(),
+            owner_closed: false,
+            notify: notify.clone(),
+        });
+    }
+    for label in &ordered_windows {
+        let _ = app.emit_to(
+            label.as_str(),
+            UPDATE_PREPARE_REQUEST_EVENT,
+            &UpdatePrepareRequest {
+                prepare_id: prepare_id.clone(),
+                owner_label: owner_label.clone(),
+            },
+        );
+    }
+
+    // 5. 异步等待全部窗口回报（带总超时保护，防止某个窗口异常挂死）。
+    let deadline = tokio::time::Instant::now() + PREPARE_TIMEOUT;
+    let timed_out = loop {
+        // 必须先注册 notified 再检查条件，防止检查后、await 前丢失唤醒信号。
+        let notified = notify.notified();
+        tokio::pin!(notified);
+        let finished = {
+            let state = app.state::<DesktopUpdateState>();
+            let coord = state.coord.lock().map_err(|e| e.to_string())?;
+            coord
+                .active_prepare
+                .as_ref()
+                .is_none_or(PendingPrepareSession::is_finished)
+        };
+        if finished {
+            break false;
+        }
+        if tokio::time::timeout_at(deadline, notified).await.is_err() {
+            break true;
+        }
+    };
+
+    let (reports, expected_windows, owner_closed) = {
+        let state = app.state::<DesktopUpdateState>();
+        let mut coord = state.coord.lock().map_err(|e| e.to_string())?;
+        let Some(session) = coord.active_prepare.take() else {
+            rollback_apply(&app, Some(&prepare_id));
+            return Err("更新准备会话已中断，请重试".into());
+        };
+        (session.reports, session.expected_windows, session.owner_closed)
+    };
+
+    if owner_closed {
+        rollback_apply(&app, Some(&prepare_id));
+        return Err("发起更新的窗口已关闭".into());
+    }
+    if timed_out {
+        rollback_apply(&app, Some(&prepare_id));
+        return Err("等待其他窗口保存状态超时，请重试更新".into());
+    }
+
+    let mut unsaved_by_window: Vec<(String, Vec<String>)> = Vec::new();
+    let mut first_error: Option<String> = None;
+    for label in &ordered_windows {
+        if !expected_windows.contains(label) {
+            continue;
+        }
+        if let Some(report) = reports.get(label) {
+            if !report.ok {
+                if !report.unsaved_names.is_empty() {
+                    unsaved_by_window.push((label.clone(), report.unsaved_names.clone()));
+                } else if first_error.is_none() {
+                    first_error = report.error.clone();
+                }
+            }
+        }
+    }
+    if !unsaved_by_window.is_empty() {
+        rollback_apply(&app, Some(&prepare_id));
+        return Err(format_unsaved_error(&owner_label, &unsaved_by_window));
+    }
+    if let Some(err) = first_error {
+        rollback_apply(&app, Some(&prepare_id));
+        return Err(err);
+    }
+
+    // 6. 最终一致性复核：确认无脏文档、无在途迁移，且准备期间未新增窗口。
+    {
+        let app_state = app.state::<Mutex<AppState>>();
+        let s = app_state.lock().map_err(|e| e.to_string())?;
+        if s.documents.values().any(|doc| doc.is_dirty) {
+            drop(s);
+            rollback_apply(&app, Some(&prepare_id));
+            return Err("请先保存未保存的文档，再重试更新".into());
+        }
+        if s.transfers
+            .values()
+            .any(|t| matches!(t.state, TransferState::Preparing | TransferState::TargetPrepared))
+        {
+            drop(s);
+            rollback_apply(&app, Some(&prepare_id));
+            return Err("标签正在移动，请完成后再重试更新".into());
+        }
+        let current_live: HashSet<String> = s
+            .windows
+            .keys()
+            .filter(|label| !s.is_closing(label))
+            .cloned()
+            .collect();
+        if current_live != expected_windows {
+            drop(s);
+            rollback_apply(&app, Some(&prepare_id));
+            return Err("窗口状态在准备期间发生变化，请重试更新".into());
+        }
+    }
+
+    // 7. 汇总所有窗口快照与物理几何信息，原子写入一次性重启快照。
+    let surviving_labels: Vec<String> = ordered_windows
+        .into_iter()
+        .filter(|label| expected_windows.contains(label))
+        .collect();
+    let focus_label = last_active_label
+        .filter(|label| surviving_labels.contains(label))
+        .or_else(|| surviving_labels.iter().find(|label| *label == &owner_label).cloned())
+        .or_else(|| surviving_labels.first().cloned());
+
+    let mut restart_windows = Vec::with_capacity(surviving_labels.len());
+    for label in &surviving_labels {
+        let Some(report) = reports.get(label) else {
+            continue;
+        };
+        let Some(win_snapshot) = report.window.clone() else {
+            continue;
+        };
+        let bounds = app
+            .get_webview_window(label.as_str())
+            .and_then(|win| capture_window_bounds(&win));
+        restart_windows.push(RestartWindowSnapshot {
+            window: win_snapshot,
+            bounds,
+            should_focus: focus_label.as_deref() == Some(label.as_str()),
+        });
+    }
+    let restart_session = UpdateRestartSession {
+        schema_version: 1,
+        saved_at: crate::window::manager::now_ms(),
+        windows: restart_windows,
+    };
+    if let Err(error) = crate::session::save_update_restart_session(&restart_session) {
+        rollback_apply(&app, Some(&prepare_id));
+        return Err(format!("无法保存多窗口重启快照：{error}"));
+    }
+
+    // 8. 推进至 installing 阶段并执行平台安装。
+    let installing_status = {
+        let state = app.state::<DesktopUpdateState>();
+        let mut coord = state.coord.lock().map_err(|e| e.to_string())?;
+        coord.try_begin(&owner_label, "installing", Some(meta.version.clone()))?
+    };
+    emit_lock_status(&app, &installing_status);
+
+    let install_app = app.clone();
+    let install_version = meta.version.clone();
+    let install_result =
+        tauri::async_runtime::spawn_blocking(move || install(&install_app, &meta))
+            .await
+            .map_err(|e| e.to_string())?;
+    if let Err(error) = install_result {
+        let _ = crate::session::clear_update_restart_session();
+        rollback_apply(&app, Some(&prepare_id));
+        return Err(format!("无法安装更新：{error}"));
+    }
+
+    // 9. 安装器/替换助手已启动，不可逆进入 Restarting，统一关闭所有窗口并退出/重启。
+    let restarting_status = {
+        let state = app.state::<DesktopUpdateState>();
+        let mut coord = state.coord.lock().map_err(|e| e.to_string())?;
+        coord.prepared = None;
+        coord.applying = false;
+        coord.status = DesktopUpdateLockStatus::Restarting {
+            owner_label,
+            version: Some(install_version),
+        };
+        coord.status.clone()
+    };
+    emit_lock_status(&app, &restarting_status);
+
+    let all_windows: Vec<(String, WebviewWindow)> = app.webview_windows().into_iter().collect();
+    {
+        let app_state = app.state::<Mutex<AppState>>();
+        let mut s = app_state.lock().map_err(|e| e.to_string())?;
+        for (label, _) in &all_windows {
+            s.mark_closing(label);
+        }
+    }
+    for (_, win) in &all_windows {
+        crate::window::commands::hide_and_close(win);
+    }
+    let _ = crate::perf::flush_to_disk("desktop-update-restart");
+    // Windows 的安装器或更新助手负责在旧进程退出后启动；Unix 保留 Tauri 的退出清理流程。
+    #[cfg(windows)]
+    app.exit(0);
+    #[cfg(not(windows))]
+    app.request_restart();
+    Ok(())
 }
 
 #[cfg(windows)]
-fn install(_: &AppHandle, update: &PreparedUpdate) -> std::io::Result<()> {
+fn install(_: &AppHandle, update: &PreparedPackageMeta) -> std::io::Result<()> {
     use std::{io, os::windows::process::CommandExt, process::Command};
 
     match update.kind {
@@ -360,7 +1056,7 @@ fn install(_: &AppHandle, update: &PreparedUpdate) -> std::io::Result<()> {
 }
 
 #[cfg(target_os = "linux")]
-fn install(app: &AppHandle, update: &PreparedUpdate) -> std::io::Result<()> {
+fn install(app: &AppHandle, update: &PreparedPackageMeta) -> std::io::Result<()> {
     use std::{io, process::Command};
 
     match update.kind {
@@ -406,7 +1102,7 @@ fn mac_app_path() -> std::io::Result<PathBuf> {
 }
 
 #[cfg(target_os = "macos")]
-fn install(_: &AppHandle, update: &PreparedUpdate) -> std::io::Result<()> {
+fn install(_: &AppHandle, update: &PreparedPackageMeta) -> std::io::Result<()> {
     use std::{ffi::CString, io, os::unix::ffi::OsStrExt, process::Command};
 
     let target = mac_app_path()?;
@@ -483,5 +1179,122 @@ mod tests {
         .is_err());
         fs::write(file.path(), b"modified fixture").unwrap();
         assert!(verify_package(file.path(), name, &public_key, &signature).is_err());
+    }
+
+    /// 进程级更新锁应阻止他窗重复更新，并允许持锁窗口推进阶段与在非重启态释放。
+    #[test]
+    fn desktop_update_lock_enforces_mutual_exclusion_and_restarting_is_irreversible() {
+        let mut coord = DesktopUpdateCoordinator::default();
+        let locked = coord.try_begin("nb-main", "downloading", Some("1.0.0".into())).unwrap();
+        assert_eq!(
+            locked,
+            DesktopUpdateLockStatus::Updating {
+                owner_label: "nb-main".into(),
+                phase: "downloading".into(),
+                version: Some("1.0.0".into()),
+            }
+        );
+
+        // 其他窗口必须被拒绝
+        assert!(coord.try_begin("nb-1", "components", None).is_err());
+        assert!(coord.release("nb-1").is_err());
+
+        // 持锁窗口可推进阶段并释放
+        assert!(coord.try_begin("nb-main", "preparing", Some("1.0.0".into())).is_ok());
+        assert!(coord.release("nb-main").unwrap().is_some());
+        assert_eq!(coord.status, DesktopUpdateLockStatus::Idle);
+
+        // 进入 Restarting 后任何窗口都不可再申请或释放
+        coord.status = DesktopUpdateLockStatus::Restarting {
+            owner_label: "nb-main".into(),
+            version: Some("1.0.0".into()),
+        };
+        assert!(coord.try_begin("nb-main", "downloading", Some("1.0.1".into())).is_err());
+        assert!(coord.try_begin("nb-1", "components", None).is_err());
+        assert!(coord.release("nb-main").is_err());
+    }
+
+    /// 多窗口准备协调：全部窗口回报 ok 才完成；任一失败或窗口销毁会立即唤醒结束。
+    #[test]
+    fn multi_window_prepare_tracks_all_reports_and_window_destruction() {
+        let mut coord = DesktopUpdateCoordinator::default();
+        let notify = Arc::new(Notify::new());
+        coord.active_prepare = Some(PendingPrepareSession {
+            prepare_id: "p-1".into(),
+            owner_label: "nb-main".into(),
+            expected_windows: ["nb-main", "nb-1"].into_iter().map(String::from).collect(),
+            reports: HashMap::new(),
+            owner_closed: false,
+            notify: notify.clone(),
+        });
+
+        let first = coord
+            .record_prepare_report(
+                "nb-main",
+                WindowUpdatePrepareReport {
+                    prepare_id: "p-1".into(),
+                    ok: true,
+                    unsaved_names: vec![],
+                    error: None,
+                    window: None,
+                },
+            )
+            .unwrap();
+        assert!(first.is_none());
+
+        // 第二个窗口回报未保存文档时应立即唤醒
+        let second = coord
+            .record_prepare_report(
+                "nb-1",
+                WindowUpdatePrepareReport {
+                    prepare_id: "p-1".into(),
+                    ok: false,
+                    unsaved_names: vec!["a.md".into()],
+                    error: None,
+                    window: None,
+                },
+            )
+            .unwrap();
+        assert!(second.is_some());
+
+        // 窗口销毁时移除等待项，并在组件阶段释放孤儿锁
+        coord.status = DesktopUpdateLockStatus::Updating {
+            owner_label: "nb-1".into(),
+            phase: "components".into(),
+            version: None,
+        };
+        coord.active_prepare = Some(PendingPrepareSession {
+            prepare_id: "p-2".into(),
+            owner_label: "nb-main".into(),
+            expected_windows: ["nb-main", "nb-1"].into_iter().map(String::from).collect(),
+            reports: HashMap::new(),
+            owner_closed: false,
+            notify,
+        });
+        let _ = coord
+            .record_prepare_report(
+                "nb-main",
+                WindowUpdatePrepareReport {
+                    prepare_id: "p-2".into(),
+                    ok: true,
+                    unsaved_names: vec![],
+                    error: None,
+                    window: None,
+                },
+            )
+            .unwrap();
+        let (wake, released) = coord.handle_window_destroyed("nb-1");
+        assert!(wake.is_some());
+        assert_eq!(released, Some(DesktopUpdateLockStatus::Idle));
+
+        // 区分未保存文档文案是否全在其他窗口
+        assert_eq!(
+            format_unsaved_error("nb-main", &[("nb-1".into(), vec!["b.md".into()])]),
+            "请先保存其他窗口中未保存的文档（b.md），再重试更新"
+        );
+        assert_eq!(
+            format_unsaved_error("nb-main", &[("nb-main".into(), vec!["a.md".into()])]),
+            "请先保存未保存的文档（a.md），再重试更新"
+        );
     }
 }

@@ -276,6 +276,9 @@ pub struct WindowBootDto {
     /// 握手时除本窗口外没有其他存活窗口（冷启动首窗或进程内窗口已全部关闭）；
     /// 只有这种窗口才恢复最近关闭窗口快照，避免新建窗口重复打开存活窗口的标签
     pub is_sole_window: bool,
+    /// 当前窗口是否分配了更新重启时的一次性恢复快照（优先于普通会话恢复，不受 restoreSession 开关影响）
+    #[serde(default)]
+    pub has_restart_snapshot: bool,
 }
 
 // ── 文档迁移（transferId 协议） ──

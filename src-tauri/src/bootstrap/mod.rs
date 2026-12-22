@@ -66,6 +66,53 @@ pub fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         );
     }
 
+    // 桌面端：优先检查并一次性消费更新自动重启的多窗口现场快照。
+    #[cfg(desktop)]
+    if let Some(restart_session) = crate::session::take_update_restart_session() {
+        let mut iter = restart_session.windows.into_iter();
+        let mut main_bounds = None;
+        let mut extra_windows = Vec::new();
+        {
+            let mut s = state.lock().unwrap();
+            if let Some(first) = iter.next() {
+                main_bounds = first.bounds.clone();
+                s.restart_window_hints.insert(
+                    "nb-main".to_string(),
+                    crate::state::RestartWindowShellHint {
+                        should_focus: first.should_focus,
+                        should_maximize: first.bounds.as_ref().is_some_and(|b| b.maximized),
+                    },
+                );
+                s.pending_restart_windows.insert("nb-main".to_string(), first);
+            }
+            for snap in iter {
+                let label = s.alloc_label();
+                let seq = label.trim_start_matches("nb-").parse::<u32>().unwrap_or(0);
+                let bounds = snap.bounds.clone();
+                s.register_window(label.clone(), manager::WindowRecord::new(label.clone(), seq));
+                s.intents.insert(label.clone(), WindowIntent::Empty);
+                s.restart_window_hints.insert(
+                    label.clone(),
+                    crate::state::RestartWindowShellHint {
+                        should_focus: snap.should_focus,
+                        should_maximize: bounds.as_ref().is_some_and(|b| b.maximized),
+                    },
+                );
+                s.pending_restart_windows.insert(label.clone(), snap);
+                extra_windows.push((label, bounds));
+            }
+        }
+        // 在锁外应用主窗口几何信息并异步创建其余重启窗口，避免在 setup 回调里阻塞或死锁。
+        if let Some(bounds) = main_bounds {
+            if let Some(win) = app.get_webview_window("nb-main") {
+                manager::apply_window_bounds(&win, &bounds);
+            }
+        }
+        for (label, bounds) in extra_windows {
+            let _ = manager::create_window_with_bounds(app.handle(), label, bounds);
+        }
+    }
+
     // 解析命令行参数
     let paths = cli_args::parse_paths_from_args();
 

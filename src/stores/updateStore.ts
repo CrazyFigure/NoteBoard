@@ -4,11 +4,17 @@
 // 各项失败独立记录，单项失败既不让其它结果消失，也不会被误判成「已是最新」。
 
 import { create } from 'zustand';
-import type { BoardFontPackStatus, FontPackStatus, UpdateCheckResult } from '../core/ipc/types';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import type {
+  BoardFontPackStatus,
+  DesktopUpdateLockStatus,
+  FontPackStatus,
+  UpdateCheckResult,
+} from '../core/ipc/types';
 import * as ipc from '../core/ipc/commands';
 import { onBoardFontPackChanged, onFontPackChanged } from '../core/ipc/events';
 import { translateUpdateCheckError } from '../core/updates';
-import { IS_WEB } from '../core/platform';
+import { IS_NATIVE_MOBILE, IS_WEB } from '../core/platform';
 import { RELEASE_CHANNELS, alternateUpdateChannel, currentUpdateChannel } from '../core/releaseChannel';
 import { useSettingsStore } from './settingsStore';
 import { usePluginStore } from './pluginStore';
@@ -28,6 +34,24 @@ import {
 
 /** 组件更新任务键前缀：插件为 plugin:<id>，字体包为 font:core / font:board。 */
 export const PLUGIN_TASK_PREFIX = 'plugin:';
+
+/** 读取当前窗口 label（非 Tauri 测试环境安全降级为空字符串）。 */
+export function getCurrentWindowLabelSafe(): string {
+  try {
+    return getCurrentWindow().label;
+  } catch {
+    return '';
+  }
+}
+
+/** 判断进程级桌面更新锁是否正在锁定当前窗口的更新入口。 */
+export function isDesktopUpdateLockedForCurrentWindow(
+  lock: DesktopUpdateLockStatus,
+  label = getCurrentWindowLabelSafe(),
+): boolean {
+  if (lock.state === 'restarting') return true;
+  return lock.state === 'updating' && lock.ownerLabel !== label;
+}
 
 /** 批量更新进度；未进行时为 null。 */
 export interface ComponentBatch {
@@ -75,6 +99,15 @@ interface UpdateStore {
   /** 批量更新进度 */
   batch: ComponentBatch | null;
 
+  /** 进程级桌面更新锁权威状态（由 Rust 查询与广播同步） */
+  desktopUpdateLock: DesktopUpdateLockStatus;
+
+  /** 同步进程级更新锁状态 */
+  setDesktopUpdateLock: (status: DesktopUpdateLockStatus) => void;
+
+  /** 主动向 Rust 查询并同步最新更新锁状态 */
+  syncDesktopUpdateLock: () => Promise<DesktopUpdateLockStatus>;
+
   /**
    * 检查应用与组件更新
    * @param silent 是否为静默检查（启动或定时触发时为 true，不主动弹窗；用户主动点击时为 false）
@@ -94,7 +127,7 @@ interface UpdateStore {
   updateComponent: (key: string) => Promise<boolean>;
 
   /** 批量更新全部组件；单项失败继续其它组件并保留错误供重试 */
-  updateAllComponents: () => Promise<{ failed: number }>;
+  updateAllComponents: (options?: { manageLock?: boolean }) => Promise<{ failed: number }>;
 
   /** 清除某个组件条目的失败提示 */
   clearComponentError: (key: string) => void;
@@ -381,8 +414,32 @@ export const useUpdateStore = create<UpdateStore>((set, get) => ({
   updatingKey: null,
   componentErrors: {},
   batch: null,
+  desktopUpdateLock: { state: 'idle' },
+
+  setDesktopUpdateLock: (status) => {
+    set({ desktopUpdateLock: status });
+  },
+
+  syncDesktopUpdateLock: async () => {
+    if (IS_WEB || IS_NATIVE_MOBILE) return { state: 'idle' };
+    try {
+      const status = await ipc.getDesktopUpdateStatus();
+      set({ desktopUpdateLock: status });
+      return status;
+    } catch {
+      return get().desktopUpdateLock;
+    }
+  },
 
   checkForUpdates: (silent = false) => {
+    const lock = get().desktopUpdateLock;
+    // 任一窗口正在更新或重启期间跳过静默轮询，避免无意义的并发探测与状态覆盖。
+    if (silent && lock.state !== 'idle') return Promise.resolve();
+    // 他窗更新或重启中，主动点击仅打开弹窗展示锁定状态，不再发起请求。
+    if (!silent && isDesktopUpdateLockedForCurrentWindow(lock)) {
+      set({ modalOpen: true });
+      return Promise.resolve();
+    }
     // 弹窗打开期间跳过静默检查：否则弹窗会闪回"检查中"状态，并重置用户展开的版本日志与下载进度
     if (silent && get().modalOpen) return Promise.resolve();
     // 组件任务在途时不发起新一轮检查：避免过期结果与进行中的更新交错覆盖
@@ -443,31 +500,70 @@ export const useUpdateStore = create<UpdateStore>((set, get) => ({
     if (get().updatingKey || get().batch) return false;
     // 检查在途时不启动更新：避免按过期结果操作，并与进行中的检查交错
     if (get().checking) return false;
-    const ok = await runComponentUpdate(key);
-    recomputeHasUpdate();
-    return ok;
+    if (isDesktopUpdateLockedForCurrentWindow(get().desktopUpdateLock)) return false;
+
+    const useDesktopLock = !IS_WEB && !IS_NATIVE_MOBILE;
+    if (useDesktopLock) {
+      try {
+        const nextLock = await ipc.beginDesktopUpdate('components');
+        set({ desktopUpdateLock: nextLock });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        set((state) => ({ componentErrors: { ...state.componentErrors, [key]: message } }));
+        return false;
+      }
+    }
+    try {
+      const ok = await runComponentUpdate(key);
+      recomputeHasUpdate();
+      return ok;
+    } finally {
+      if (useDesktopLock) {
+        await ipc.releaseDesktopUpdate().catch(() => {});
+      }
+    }
   },
 
-  updateAllComponents: async () => {
+  updateAllComponents: async (options) => {
     if (get().updatingKey || get().batch) return { failed: 0 };
     // 检查在途时不启动批量更新：避免按过期结果操作
     if (get().checking) return { failed: 0 };
+    if (isDesktopUpdateLockedForCurrentWindow(get().desktopUpdateLock)) return { failed: 0 };
     const keys = pendingComponentKeys();
     if (keys.length === 0) return { failed: 0 };
-    set({ batch: { total: keys.length, done: 0, failed: 0, current: componentLabel(keys[0]) }, componentErrors: {} });
-    let failed = 0;
-    for (const key of keys) {
-      set((state) => ({ batch: state.batch ? { ...state.batch, current: componentLabel(key) } : null }));
-      // 单项失败继续其它组件，错误保留在 componentErrors 供用户重试
-      const ok = await runComponentUpdate(key);
-      if (!ok) failed += 1;
-      set((state) => (state.batch
-        ? { batch: { ...state.batch, done: state.batch.done + 1, failed } }
-        : {}));
+
+    const manageLock = options?.manageLock !== false;
+    const useDesktopLock = manageLock && !IS_WEB && !IS_NATIVE_MOBILE;
+    if (useDesktopLock) {
+      try {
+        const nextLock = await ipc.beginDesktopUpdate('components');
+        set({ desktopUpdateLock: nextLock });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        set((state) => ({ componentErrors: { ...state.componentErrors, [keys[0]]: message } }));
+        return { failed: keys.length };
+      }
     }
-    set({ batch: null });
-    recomputeHasUpdate();
-    return { failed };
+    try {
+      set({ batch: { total: keys.length, done: 0, failed: 0, current: componentLabel(keys[0]) }, componentErrors: {} });
+      let failed = 0;
+      for (const key of keys) {
+        set((state) => ({ batch: state.batch ? { ...state.batch, current: componentLabel(key) } : null }));
+        // 单项失败继续其它组件，错误保留在 componentErrors 供用户重试
+        const ok = await runComponentUpdate(key);
+        if (!ok) failed += 1;
+        set((state) => (state.batch
+          ? { batch: { ...state.batch, done: state.batch.done + 1, failed } }
+          : {}));
+      }
+      set({ batch: null });
+      recomputeHasUpdate();
+      return { failed };
+    } finally {
+      if (useDesktopLock) {
+        await ipc.releaseDesktopUpdate().catch(() => {});
+      }
+    }
   },
 
   clearComponentError: (key) => {

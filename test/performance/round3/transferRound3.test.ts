@@ -12,6 +12,9 @@ vi.mock('@/core/ipc/events', () => ({
   onDragDrop: vi.fn().mockResolvedValue(() => {}),
   onTransferAvailable: vi.fn().mockResolvedValue(() => {}),
   onTabDragState: vi.fn().mockResolvedValue(() => {}),
+  onDesktopUpdateState: vi.fn().mockResolvedValue(() => {}),
+  onUpdatePrepareRequest: vi.fn().mockResolvedValue(() => {}),
+  onUpdatePrepareAborted: vi.fn().mockResolvedValue(() => {}),
 }));
 vi.mock('@/app/bootCoordinator', () => ({ acquireBootCoordinator: vi.fn().mockResolvedValue({ startupMode: 'handoff', transferId: 'round3-target', consumerId: 'target' }), releaseBootCoordinator: vi.fn(), setRequestProcessor: vi.fn(), subscribeTransferEvents: vi.fn().mockResolvedValue([]), requestDrain: vi.fn(), markBusinessReady: vi.fn() }));
 vi.mock('@/core/ipc/commands', () => ({

@@ -5,7 +5,12 @@
 
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import * as ipc from '../../core/ipc/commands';
-import type { SessionSnapshot, SessionTabSnapshot, WindowBootDto } from '../../core/ipc/types';
+import type {
+  SessionSnapshot,
+  SessionTabSnapshot,
+  SessionWindowSnapshot,
+  WindowBootDto,
+} from '../../core/ipc/types';
 import { useLayoutStore } from '../../stores/layoutStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useWindowStore } from '../../stores/windowStore';
@@ -90,7 +95,23 @@ export function markStartupRestoreSettled(): void {
   scheduleSnapshotPersist();
 }
 
-/** 解除冻结并重新写入（应用内更新启动安装器失败、窗口继续使用时调用） */
+/** 更新准备阶段冻结本窗口快照增量追踪（先捕获阅读位置并排空在途写入）。 */
+export async function freezeSnapshotTrackingForUpdate(): Promise<void> {
+  captureCurrentReadingPosition();
+  snapshotFrozen = true;
+  if (persistTimer) clearTimeout(persistTimer);
+  persistTimer = null;
+  await persistQueue;
+}
+
+/** 不受 restoreSession 开关限制，组装当前窗口用于更新重启的完整快照。 */
+export function buildWindowSnapshotForRestart(): SessionWindowSnapshot {
+  const tabs = collectSnapshotTabs();
+  return buildWindowSnapshot(tabs).windows[0];
+}
+/**
+ * 解除冻结并重新写入（应用内更新启动安装器失败、窗口继续使用时调用）
+ */
 export function resumeSnapshotTracking(): void {
   snapshotFrozen = false;
   lastPersistedSignature = null;
@@ -250,19 +271,19 @@ export async function saveCurrentWindowSnapshot(excludeKeys: string[] = []): Pro
 }
 
 /**
- * 启动时恢复最近文件到标签栏（S10：轻量描述符）。
- * 只建立 Tab 与轻量 Document（正文为空、不读盘、不预取编辑器、不注册所有权），
- * 正文在用户点击标签时按需加载（loadRestoredTab）；Home 保持首屏不创建编辑器。
- * 已命名文件只打开原路径；重启期间原文件被删除则直接跳过。只有原本未命名的文件才回退到暂存路径。
+ * 将单个窗口快照的标签列表恢复为轻量占位描述符，并按需返回原 key 到恢复 key 的映射。
+ * 命名文件优先按原路径恢复；仅未命名文件回退到暂存副本路径。
  */
-export async function restoreLastClosedWindow(): Promise<boolean> {
-  const snapshot = await ipc.loadSession();
-  const windowSnapshot = snapshot?.windows[0];
-  if (!windowSnapshot || windowSnapshot.tabs.length === 0) return false;
-
+async function restoreWindowTabsFromSnapshot(windowSnapshot: SessionWindowSnapshot): Promise<{
+  restoredTabs: Tab[];
+  restoredKeyMap: Map<string, string>;
+  skippedMissing: number;
+  retainedNamedStagingCopies: number;
+}> {
   let skippedMissing = 0;
   let retainedNamedStagingCopies = 0;
   const restoredTabs: Tab[] = [];
+  const restoredKeyMap = new Map<string, string>();
   for (const tab of windowSnapshot.tabs) {
     let candidate: string | null = null;
     // 🔴 N02：区分"字段不存在（旧格式，按 key 回退）"与"显式 null（未命名）"——
@@ -288,6 +309,7 @@ export async function restoreLastClosedWindow(): Promise<boolean> {
       skippedMissing += 1;
       continue;
     }
+    restoredKeyMap.set(tab.key, candidate);
 
     // 🔴 N02：同路径已有标签或已加载会话（恢复期间用户手动打开/前一轮恢复已
     //    处理）——不建占位：content:null 会覆盖用户正在编辑的正文
@@ -345,29 +367,81 @@ export async function restoreLastClosedWindow(): Promise<boolean> {
       lazyStagedPath: staged,
     });
   }
+  return { restoredTabs, restoredKeyMap, skippedMissing, retainedNamedStagingCopies };
+}
+
+/** 恢复窗口的布局与资源管理器根目录。 */
+async function restoreWindowLayoutAndExplorer(windowSnapshot: SessionWindowSnapshot): Promise<void> {
+  // 开启“左侧栏自动关闭”时，会话恢复停留在 Home 不自动展开左侧栏（保留启动期间用户主动打开文件夹的状态）
+  const autoCloseExplorer = useSettingsStore.getState().settings.layout?.autoCloseExplorer ?? false;
+  useLayoutStore.getState().restoreFrom(
+    autoCloseExplorer
+      ? { ...windowSnapshot.layout, explorerVisible: useLayoutStore.getState().explorerVisible }
+      : windowSnapshot.layout,
+  );
+  if (windowSnapshot.explorerRoot) {
+    try {
+      const rootState = await ipc.pathExists(windowSnapshot.explorerRoot);
+      if (rootState.exists && rootState.isDir) {
+        const children = await ipc.readDir(windowSnapshot.explorerRoot, false);
+        useExplorerStore.getState().setRoot(windowSnapshot.explorerRoot, children);
+      }
+    } catch (error) {
+      console.warn('[closedWindowSession] 恢复原资源管理器目录失败:', error);
+    }
+  }
+}
+
+/**
+ * 更新自动重启专用恢复（不受 settings.file.restoreSession 开关限制）：
+ * 恢复本窗口全部标签、布局、资源管理器目录与原激活标签（由 useRestoredTabLoader 按需加载正文）。
+ */
+export async function restoreRestartWindowSnapshot(): Promise<boolean> {
+  const snapshot = await ipc.getRestartWindowSnapshot();
+  if (!snapshot) return false;
+
+  const windowSnapshot = snapshot.window;
+  const { restoredTabs, restoredKeyMap } = await restoreWindowTabsFromSnapshot(windowSnapshot);
+  if (restoredTabs.length > 0) {
+    useWindowStore.getState().addRestoredTabs(restoredTabs);
+  }
+  // 即使没有打开文件标签，也恢复该窗口原本的布局与资源管理器目录。
+  await restoreWindowLayoutAndExplorer(windowSnapshot);
+
+  // 若 CLI 显式打开未抢占激活标签，则激活重启前正在查看的标签以触发按需加载。
+  if (windowSnapshot.activeKey && !useWindowStore.getState().activeKey) {
+    const targetActiveKey = restoredKeyMap.get(windowSnapshot.activeKey) ?? windowSnapshot.activeKey;
+    if (useWindowStore.getState().getTab(targetActiveKey)) {
+      useWindowStore.getState().activateTab(targetActiveKey);
+    }
+  }
+
+  await ipc.ackRestartWindowSnapshot();
+  return true;
+}
+
+/**
+ * 启动时恢复最近文件到标签栏（S10：轻量描述符）。
+ * 只建立 Tab 与轻量 Document（正文为空、不读盘、不预取编辑器、不注册所有权），
+ * 正文在用户点击标签时按需加载（loadRestoredTab）；Home 保持首屏不创建编辑器。
+ * 已命名文件只打开原路径；重启期间原文件被删除则直接跳过。只有原本未命名的文件才回退到暂存路径。
+ */
+export async function restoreLastClosedWindow(): Promise<boolean> {
+  const snapshot = await ipc.loadSession();
+  const windowSnapshot = snapshot?.windows[0];
+  if (!windowSnapshot || windowSnapshot.tabs.length === 0) return false;
+
+  const {
+    restoredTabs,
+    skippedMissing,
+    retainedNamedStagingCopies,
+  } = await restoreWindowTabsFromSnapshot(windowSnapshot);
 
   if (restoredTabs.length > 0) {
     // 批量加入标签（不激活、不动 activeKey：恢复期间用户交互不被抢焦点；Home 保持首屏）
     useWindowStore.getState().addRestoredTabs(restoredTabs);
-    // 开启“左侧栏自动关闭”时，会话恢复停留在 Home 不自动展开左侧栏（保留启动期间用户主动打开文件夹的状态）
-    const autoCloseExplorer = useSettingsStore.getState().settings.layout?.autoCloseExplorer ?? false;
     // 标签描述符建立后再应用布局，避免资源管理器状态覆盖原窗口布局
-    useLayoutStore.getState().restoreFrom(
-      autoCloseExplorer
-        ? { ...windowSnapshot.layout, explorerVisible: useLayoutStore.getState().explorerVisible }
-        : windowSnapshot.layout,
-    );
-    if (windowSnapshot.explorerRoot) {
-      try {
-        const rootState = await ipc.pathExists(windowSnapshot.explorerRoot);
-        if (rootState.exists && rootState.isDir) {
-          const children = await ipc.readDir(windowSnapshot.explorerRoot, false);
-          useExplorerStore.getState().setRoot(windowSnapshot.explorerRoot, children);
-        }
-      } catch (error) {
-        console.warn('[closedWindowSession] 恢复原资源管理器目录失败:', error);
-      }
-    }
+    await restoreWindowLayoutAndExplorer(windowSnapshot);
   }
   // 🔴 R01：恢复事务落盘——把恢复出的标签（含未加载条目的原暂存路径）重写回会话，
   //    而不是 clearSession：未加载标签在进程异常退出后仍可再次恢复；

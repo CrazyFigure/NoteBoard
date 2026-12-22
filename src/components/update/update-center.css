@@ -89,11 +89,16 @@
   margin: 10px 18px 0;
   padding: 8px 12px;
   border: 1px solid color-mix(in srgb, var(--error-500) 35%, transparent);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--error-500) 8%, transparent);
   color: var(--editor-text);
   font-size: 12px;
   line-height: 1.6;
+}
+
+.nb-uc-notice.is-info {
+  border-color: color-mix(in srgb, var(--accent-strong) 35%, transparent);
+  background: color-mix(in srgb, var(--accent-strong) 8%, transparent);
 }
 
 /* ── 页签 ── */

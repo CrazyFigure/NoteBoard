@@ -20,6 +20,13 @@ pub struct TransferRecord {
     pub payload: Option<TransferredDocument>,
 }
 
+/// 更新重启建窗在窗口壳就绪后的显示提示（最大化与聚焦必须在 show 之后执行，避免白屏闪现）。
+#[derive(Clone, Debug, Default)]
+pub struct RestartWindowShellHint {
+    pub should_focus: bool,
+    pub should_maximize: bool,
+}
+
 /// 全局应用状态
 pub struct AppState {
     /// 文档注册表：小写 key → DocumentRecord
@@ -67,6 +74,12 @@ pub struct AppState {
     /// 消除"prepare 返回到 register 之间"的归属空窗：并发第二请求仍按 AlreadyOpen 激活）。
     /// 预约带 TTL 惰性过期（前端崩溃不注册时由下次访问清理，不永久占用）。
     pub pending_prepares: HashMap<String, PendingPrepare>,
+
+    /// 更新重启待前端拉取并确认的窗口快照（label → 快照）。
+    pub pending_restart_windows: HashMap<String, crate::session::RestartWindowSnapshot>,
+
+    /// 更新重启窗口在 window_shell_ready 阶段的显示提示（最大化/聚焦）。
+    pub restart_window_hints: HashMap<String, RestartWindowShellHint>,
 }
 
 /// 🔴 N05 prepare 预约/在途记录
@@ -117,6 +130,8 @@ impl Default for AppState {
             next_request_seq: 0,
             transfers: HashMap::new(),
             pending_prepares: HashMap::new(),
+            pending_restart_windows: HashMap::new(),
+            restart_window_hints: HashMap::new(),
         }
     }
 }
@@ -150,6 +165,8 @@ impl AppState {
         self.intents.remove(label);
         self.closing_windows.remove(label);
         self.window_consumers.remove(label);
+        self.pending_restart_windows.remove(label);
+        self.restart_window_hints.remove(label);
         // 清理该窗口名下的所有文档
         self.documents.retain(|_, doc| doc.owner_window != label);
         // 🔴 N05：同时清理该窗口的在途读盘与 prepare 预约（窗口销毁后不再有 register 兑现）

@@ -1,12 +1,8 @@
-// 应用更新的下载与安装流程：桌面端先下载校验、临近重启再检查未保存内容并写会话；
+// 应用更新的下载与安装流程：桌面端交由后端统一持锁、校验签名、协调全部窗口刷盘并写入重启快照；
 // Android 使用系统安装器。更新中心的单项更新与「更新全部」共用同一入口。
 
 import * as ipc from '../../core/ipc/commands';
 import type { UpdateChannel, UpdateCheckResult } from '../../core/ipc/types';
-import { useWindowStore } from '../../stores/windowStore';
-import { flushDocument } from '../session/documentSession';
-import { hasUnsavedWork } from '../staging/stagingPolicy';
-import { resumeSnapshotTracking, saveCurrentWindowSnapshot } from '../session/closedWindowSession';
 
 /** 安装阶段：下载中 / 即将重启安装中。 */
 export type AppInstallPhase = 'downloading' | 'installing';
@@ -30,7 +26,7 @@ export function canInstallApk(result: UpdateCheckResult | null, targetPlatform: 
 
 /**
  * 执行应用更新。
- * 桌面：下载并验证官方更新包 → 提交编辑器内容 → 未保存保护 → 写关闭快照 → 应用更新。
+ * 桌面：下载并验证官方更新包 → 调用后端协调全部存活窗口准备并重启。
  * Android：下载 APK 后调起系统安装器，退出时机由系统决定。
  */
 export async function runAppUpdate(options: {
@@ -40,20 +36,11 @@ export async function runAppUpdate(options: {
   onPhase: (phase: AppInstallPhase | null) => void;
 }): Promise<AppInstallOutcome> {
   const { result, channel, mode, onPhase } = options;
-  let snapshotFrozen = false;
   onPhase('downloading');
   try {
     if (mode === 'in-place') {
       const id = await ipc.stageDesktopUpdate(result.latestVersion, channel);
       onPhase('installing');
-      const tabs = useWindowStore.getState().tabs;
-      // 等编辑器提交最新内容，避免防抖尚未同步的修改绕过关闭保护。
-      await Promise.all(tabs.map((tab) => flushDocument(tab.key, 'close')));
-      if (useWindowStore.getState().tabs.some((tab) => hasUnsavedWork(tab.key))) {
-        throw new Error('请先保存未保存的文档，再重试更新');
-      }
-      snapshotFrozen = true;
-      await saveCurrentWindowSnapshot();
       await ipc.applyDesktopUpdate(id);
       return { status: 'done' };
     }
@@ -68,8 +55,6 @@ export async function runAppUpdate(options: {
     });
     return { status: 'done' };
   } catch (err: unknown) {
-    // 应用继续运行时，恢复会话增量记录与重试入口。
-    if (snapshotFrozen) resumeSnapshotTracking();
     const msg = err instanceof Error ? err.message : String(err);
     onPhase(null);
     return {

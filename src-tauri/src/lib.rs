@@ -165,6 +165,8 @@ pub fn run() {
             // window（S04 打开队列 + 迁移协议）
             window::commands::window_listeners_ready,
             window::commands::window_shell_ready,
+            window::commands::get_restart_window_snapshot,
+            window::commands::ack_restart_window_snapshot,
             window::commands::list_open_requests,
             window::commands::ack_open_request,
             window::commands::enqueue_open_requests,
@@ -264,6 +266,14 @@ pub fn run() {
             updater::commands::check_for_updates,
             #[cfg(mobile)]
             updater::commands::download_and_install_update,
+            #[cfg(desktop)]
+            updater::desktop::get_desktop_update_status,
+            #[cfg(desktop)]
+            updater::desktop::begin_desktop_update,
+            #[cfg(desktop)]
+            updater::desktop::release_desktop_update,
+            #[cfg(desktop)]
+            updater::desktop::report_desktop_update_prepare,
             #[cfg(desktop)]
             updater::desktop::stage_desktop_update,
             #[cfg(desktop)]

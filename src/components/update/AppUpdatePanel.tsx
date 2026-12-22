@@ -157,7 +157,7 @@ export function AppUpdatePanel({ phase, progress, installError, onOpenUrl }: App
           <div className="nb-uc-progress-head">
             <span>
               {phase === 'installing'
-                ? '正在安装更新，即将重启'
+                ? '正在准备并安装更新，所有窗口即将重启'
                 : progressPercent >= 100
                   ? '下载完成，正在准备安装'
                   : '正在下载安装包'}

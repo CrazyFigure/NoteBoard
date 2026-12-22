@@ -125,6 +125,79 @@ pub fn default_window_title() -> &'static str {
     }
 }
 
+/// 应用重启恢复的窗口几何尺寸与位置（仅当目标坐标落在当前可用显示器范围内时生效）。
+/// 不在此处调用 maximize：隐藏窗口最大化会在 Windows 上提前显示造成白屏，改为 window_shell_ready show 后执行。
+#[cfg(desktop)]
+pub fn apply_window_bounds(
+    window: &tauri::WebviewWindow,
+    bounds: &crate::session::RestartWindowBounds,
+) {
+    if bounds.width < 360 || bounds.height < 240 {
+        return;
+    }
+    let probe_x = bounds.x.saturating_add(40);
+    let probe_y = bounds.y.saturating_add(12);
+    let on_screen = window
+        .available_monitors()
+        .map(|monitors| {
+            monitors.iter().any(|monitor| {
+                let pos = monitor.position();
+                let size = monitor.size();
+                probe_x >= pos.x
+                    && probe_x < pos.x.saturating_add(size.width as i32)
+                    && probe_y >= pos.y
+                    && probe_y < pos.y.saturating_add(size.height as i32)
+            })
+        })
+        .unwrap_or(false);
+    if !on_screen {
+        return;
+    }
+    let _ = window.set_size(tauri::PhysicalSize::new(bounds.width, bounds.height));
+    let _ = window.set_position(tauri::PhysicalPosition::new(bounds.x, bounds.y));
+}
+
+/// 统一构建桌面 WebView 窗口参数，确保新建、拖出与更新重启窗口呈现策略一致。
+#[cfg(desktop)]
+fn build_desktop_window(
+    handle: &tauri::AppHandle,
+    label: &str,
+) -> tauri::Result<tauri::WebviewWindow> {
+    let builder = tauri::WebviewWindowBuilder::new(
+        handle,
+        label,
+        tauri::WebviewUrl::App("index.html".into()),
+    )
+    .title(default_window_title())
+    .inner_size(1200.0, 800.0)
+    .min_inner_size(680.0, 480.0)
+    // 仅 macOS 保留原生装饰以使用红绿灯按钮；Windows / Linux 使用自绘标题栏。
+    .decorations(cfg!(target_os = "macos"))
+    .visible(false)
+    .shadow(true);
+    // Windows 新建窗口沿用主窗口的 BufferQueue 呈现策略；不改变窗口尺寸、状态或其他平台的创建参数。
+    #[cfg(target_os = "windows")]
+    let builder = builder
+        .additional_browser_args(crate::window::render_recovery::WINDOWS_BROWSER_ARGS);
+    // macOS 标题栏透明叠加到 WebView 上，红绿灯与标签栏同处一行（纵向让出顶部 8px 拖动条，与 tauri.macos.conf.json 保持一致）。
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(tauri::LogicalPosition::new(14.0, 24.0));
+    // 窗口层拖拽开关是 Windows 专有 API；其他系统保留默认启用的 WebView 文件拖拽处理。
+    #[cfg(target_os = "windows")]
+    let builder = builder.drag_and_drop(true);
+    // 动态新建窗口与主窗口复用开发版或免安装版的 WebView 资料目录。
+    #[cfg(target_os = "windows")]
+    let builder = if let Some(root) = crate::app_dirs::isolated_data_root() {
+        builder.data_directory(root.join("webview"))
+    } else {
+        builder
+    };
+    builder.build()
+}
+
 /// 拖出标签时在松手附近建立窗口；Wayland 由合成器决定位置，不依赖全局坐标。
 #[cfg(desktop)]
 pub fn create_window_at(app: &tauri::AppHandle, label: String, position: Option<(i32, i32)>) -> Result<(), String> {
@@ -132,39 +205,7 @@ pub fn create_window_at(app: &tauri::AppHandle, label: String, position: Option<
     let l = label.clone();
 
     std::thread::spawn(move || {
-        let builder = tauri::WebviewWindowBuilder::new(
-            &handle,
-            &l,
-            tauri::WebviewUrl::App("index.html".into()),
-        )
-        .title(default_window_title())
-        .inner_size(1200.0, 800.0)
-        .min_inner_size(680.0, 480.0)
-        // 仅 macOS 保留原生装饰以使用红绿灯按钮；Windows / Linux 使用自绘标题栏。
-        .decorations(cfg!(target_os = "macos"))
-        .visible(false)
-        .shadow(true);
-        // Windows 新建窗口沿用主窗口的 BufferQueue 呈现策略；不改变窗口尺寸、状态或其他平台的创建参数。
-        #[cfg(target_os = "windows")]
-        let builder = builder
-            .additional_browser_args(crate::window::render_recovery::WINDOWS_BROWSER_ARGS);
-        // macOS 标题栏透明叠加到 WebView 上，红绿灯与标签栏同处一行（纵向让出顶部 8px 拖动条，与 tauri.macos.conf.json 保持一致）。
-        #[cfg(target_os = "macos")]
-        let builder = builder
-            .title_bar_style(tauri::TitleBarStyle::Overlay)
-            .hidden_title(true)
-            .traffic_light_position(tauri::LogicalPosition::new(14.0, 24.0));
-        // 窗口层拖拽开关是 Windows 专有 API；其他系统保留默认启用的 WebView 文件拖拽处理。
-        #[cfg(target_os = "windows")]
-        let builder = builder.drag_and_drop(true);
-        // 动态新建窗口与主窗口复用开发版或免安装版的 WebView 资料目录。
-        #[cfg(target_os = "windows")]
-        let builder = if let Some(root) = crate::app_dirs::isolated_data_root() {
-            builder.data_directory(root.join("webview"))
-        } else {
-            builder
-        };
-        if let Ok(window) = builder.build() {
+        if let Ok(window) = build_desktop_window(&handle, &l) {
             if let Some((x, y)) = position {
                 // Windows 原生拖放返回物理像素，macOS 返回逻辑点；对齐标签栏（顶部拖动条 8px + 半行 18px）而不是窗口中心。
                 #[cfg(target_os = "windows")]
@@ -178,6 +219,24 @@ pub fn create_window_at(app: &tauri::AppHandle, label: String, position: Option<
     Ok(())
 }
 
+/// 更新重启建窗：异步切线程创建窗口并在隐藏态应用保存的物理像素尺寸与位置。
+#[cfg(desktop)]
+pub fn create_window_with_bounds(
+    app: &tauri::AppHandle,
+    label: String,
+    bounds: Option<crate::session::RestartWindowBounds>,
+) -> Result<(), String> {
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        if let Ok(window) = build_desktop_window(&handle, &label) {
+            if let Some(ref b) = bounds {
+                apply_window_bounds(&window, b);
+            }
+        }
+    });
+    Ok(())
+}
+
 /// 移动端只有一个常驻窗口（Activity），不支持多窗口；前端在移动端隐藏新窗口/拆分标签入口
 #[cfg(mobile)]
 pub fn create_window(_app: &tauri::AppHandle, _label: String) -> Result<(), String> {
@@ -187,6 +246,16 @@ pub fn create_window(_app: &tauri::AppHandle, _label: String) -> Result<(), Stri
 /// 移动端保留同一命令契约，但不创建额外原生窗口。
 #[cfg(mobile)]
 pub fn create_window_at(app: &tauri::AppHandle, label: String, _position: Option<(i32, i32)>) -> Result<(), String> {
+    create_window(app, label)
+}
+
+/// 移动端保留同一命令契约，但不创建额外原生窗口。
+#[cfg(mobile)]
+pub fn create_window_with_bounds(
+    app: &tauri::AppHandle,
+    label: String,
+    _bounds: Option<crate::session::RestartWindowBounds>,
+) -> Result<(), String> {
     create_window(app, label)
 }
 
@@ -277,6 +346,9 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             let state = app.state::<Mutex<AppState>>();
             let reassign = unregister_window(&state, &label);
             crate::window::render_recovery::forget(&label);
+            // 更新协调器需感知窗口销毁：唤醒准备等待或清理孤儿组件更新锁。
+            #[cfg(desktop)]
+            crate::updater::desktop::on_window_destroyed(&app, &label);
             // 🔴 锁外唤醒转交目标：该窗口需要重新消费队列
             if let Some((target_label, queue_version)) = reassign {
                 crate::window::intent::notify_open_requests(&app, &target_label, queue_version);

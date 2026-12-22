@@ -15,6 +15,8 @@ import type {
   SyncReportEvent,
   SyncStatus,
   NativeTabDragInfo,
+  DesktopUpdateLockStatus,
+  UpdatePrepareRequest,
 } from './types';
 
 // ── 事件名常量 ──
@@ -40,6 +42,9 @@ export const EVENTS = {
   SYNC_CONFIG_CHANGED: 'nb://sync-config-changed',
   HISTORY_CHANGED: 'nb://history-changed',
   LOCAL_SEARCH_UPDATED: 'nb://local-search-updated',
+  DESKTOP_UPDATE_STATE: 'nb://desktop-update-state',
+  UPDATE_PREPARE_REQUEST: 'nb://update-prepare-request',
+  UPDATE_PREPARE_ABORTED: 'nb://update-prepare-aborted',
 } as const;
 
 // ── 监听封装 ──
@@ -135,6 +140,21 @@ export function onBoardFontPackDownloadProgress(cb: (progress: DownloadProgress)
 /** 多窗口同步画板手写字体包安装与删除结果。 */
 export function onBoardFontPackChanged(cb: (status: BoardFontPackStatus) => void): Promise<UnlistenFn> {
   return listen<BoardFontPackStatus>(EVENTS.BOARD_FONT_PACK_CHANGED, (e) => cb(e.payload));
+}
+
+/** 进程级桌面更新锁状态广播（所有窗口同步更新互斥 UI）。 */
+export function onDesktopUpdateState(cb: (status: DesktopUpdateLockStatus) => void): Promise<UnlistenFn> {
+  return listen<DesktopUpdateLockStatus>(EVENTS.DESKTOP_UPDATE_STATE, (e) => cb(e.payload));
+}
+
+/** 接收 Rust 定向发送的更新前准备请求（冻结输入、刷盘并上报快照）。 */
+export function onUpdatePrepareRequest(cb: (request: UpdatePrepareRequest) => void): Promise<UnlistenFn> {
+  return listen<UpdatePrepareRequest>(EVENTS.UPDATE_PREPARE_REQUEST, (e) => cb(e.payload));
+}
+
+/** 接收更新准备中止广播（解冻输入并恢复增量快照追踪）。 */
+export function onUpdatePrepareAborted(cb: (payload: { prepareId: string }) => void): Promise<UnlistenFn> {
+  return listen<{ prepareId: string }>(EVENTS.UPDATE_PREPARE_ABORTED, (e) => cb(e.payload));
 }
 
 // ── 多端同步 ──
