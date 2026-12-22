@@ -3,9 +3,10 @@
 // 视觉与 Markdown 编辑器右键菜单（editor-md/EditorContextMenu.tsx）保持一致，全部取主题 CSS 变量
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { isolateHistory } from '@codemirror/commands';
 import type { EditorView } from '@codemirror/view';
 import type { TextMenuPosition } from '../../core/editor/useTextMenu';
-import { Copy, Clipboard, TextSelect } from 'lucide-react';
+import { Copy, Clipboard, TextSelect, Trash2 } from 'lucide-react';
 import { columnClipboardText, pasteIntoSelection } from './columnEdit';
 
 interface CodeEditorContextMenuProps {
@@ -40,6 +41,18 @@ export function CodeEditorContextMenu({ view, position, onClose }: CodeEditorCon
       : { anchor: 0, head: view.state.doc.length } });
     refresh();
   };
+  // 只替换当前选中的范围，多光标中的空范围不删字；不经过剪贴板，也不重新聚焦。
+  const deleteSelection = () => {
+    onClose();
+    const { state } = view;
+    if (state.readOnly || state.selection.ranges.every((range) => range.empty)) return;
+    view.dispatch(state.replaceSelection(''), {
+      userEvent: 'delete.selection',
+      annotations: isolateHistory.of('full'),
+      scrollIntoView: true,
+    });
+  };
+
   // 实测菜单尺寸后的防溢出坐标
   const [pos, setPos] = useState(position);
 
@@ -51,7 +64,7 @@ export function CodeEditorContextMenu({ view, position, onClose }: CodeEditorCon
     const x = position.x + width > window.innerWidth - 8 ? Math.max(8, position.x - width) : position.x;
     const y = position.y + height > window.innerHeight - 8 ? Math.max(8, position.y - height) : position.y;
     setPos(position.touchHeight ? { x: Math.max(8, Math.min(position.x, window.innerWidth - width - 8)), y: position.y } : { x, y });
-  }, [position]);
+  }, [position, canCopy]);
 
   // 点击外部、按 Esc、滚动、窗口失焦或尺寸变化时关闭菜单
   useEffect(() => {
@@ -142,6 +155,9 @@ export function CodeEditorContextMenu({ view, position, onClose }: CodeEditorCon
       <MenuItem icon={Copy} label="复制" shortcut="Ctrl+C" disabled={!canCopy} onClick={handleCopy} />
       <MenuItem icon={Clipboard} label="粘贴" shortcut="Ctrl+V" disabled={view.state.readOnly} onClick={handlePaste} />
       <MenuItem icon={TextSelect} label={expand ? '扩选整段' : '全选'} onClick={select} />
+      {canCopy && !view.state.readOnly && (
+        <MenuItem icon={Trash2} iconColor="#ef4444" label="删除选区" onClick={deleteSelection} />
+      )}
     </div>
   );
 }
@@ -150,12 +166,14 @@ export function CodeEditorContextMenu({ view, position, onClose }: CodeEditorCon
 
 function MenuItem({
   icon: Icon,
+  iconColor = 'var(--accent-500, #3b82f6)',
   label,
   shortcut,
   disabled,
   onClick,
 }: {
   icon: React.ComponentType<{ size: number; color?: string; style?: React.CSSProperties }>;
+  iconColor?: string;
   label: string;
   shortcut?: string;
   disabled?: boolean;
@@ -203,7 +221,7 @@ function MenuItem({
       onMouseUp={() => setActive(false)}
     >
       <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <Icon size={15} color={disabled ? 'currentColor' : 'var(--accent-500, #3b82f6)'} />
+        <Icon size={15} color={disabled ? 'currentColor' : iconColor} />
         <span>{label}</span>
       </span>
       {shortcut && (

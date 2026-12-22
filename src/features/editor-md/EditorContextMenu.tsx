@@ -4,6 +4,8 @@
 // 详见 docs/07-UI布局与交互规范.md
 
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { closeHistory } from '@tiptap/pm/history';
+import { deleteSelectionAcrossTables } from './tableCrossDelete';
 import { TextSelection } from '@tiptap/pm/state';
 import type { TextMenuPosition } from '../../core/editor/useTextMenu';
 import type { Editor } from '@tiptap/core';
@@ -63,6 +65,7 @@ import {
   Scissors,
   Clipboard,
   TextSelect,
+  Trash2,
   ClipboardType,
   ClipboardCopy,
   ChevronRight,
@@ -343,6 +346,9 @@ export function EditorContextMenu({
           padding: '5px',
           minWidth: 195,
           // 上方预留 40px（与 top 下限一致）、下方 8px，只有视口实在放不下时才滚动
+          // 触屏选区菜单只滚动格式操作，末尾删除按钮始终可见。
+          display: position.touchHeight && hasSelection ? 'flex' : undefined,
+          flexDirection: 'column',
           maxHeight: position.touchHeight ?? 'calc(100vh - 48px)',
           overflowY: 'auto',
         }}
@@ -351,7 +357,7 @@ export function EditorContextMenu({
       >
         {hasSelection ? (
           // ── 模式 A：选中文本时的格式化与编辑菜单（剪切复制置顶） ──
-          <>
+          <div className="nb-selection-actions">
             {/* ── 剪贴板操作组（置顶） ── */}
             <button
               type="button"
@@ -689,7 +695,7 @@ export function EditorContextMenu({
                 <span>清除格式</span>
               </div>
             </button>
-          </>
+          </div>
         ) : (
           // ── 模式 B：未选中文本时的富文本插入菜单（剪贴板置顶，插入项严格遵循：标题 > 列表 > 代码块 > github提示 > 引用块 > 表格 > 其他） ──
           <>
@@ -1050,6 +1056,28 @@ export function EditorContextMenu({
               </div>
             </button>
           </>
+        )}
+        {/* 删除放在主菜单末尾，与剪切分开，避免覆盖剪贴板。 */}
+        {hasSelection && editor.isEditable && !selection.empty && (
+          <button
+            type="button"
+            className="nb-text-select"
+            style={btnStyle}
+            onMouseEnter={() => setActiveSubmenu(null)}
+            onClick={() => {
+              onClose();
+              if (editor.isDestroyed || !editor.isEditable || editor.state.selection.empty) return;
+              // 复用跨表格删除规则，单独记录一次撤销，不主动聚焦唤起键盘。
+              const { state, view } = editor;
+              const tr = deleteSelectionAcrossTables(state) ?? state.tr.deleteSelection();
+              view.dispatch(closeHistory(tr).scrollIntoView());
+            }}
+          >
+            <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Trash2 size={15} color="#ef4444" />
+              删除选区
+            </span>
+          </button>
         )}
       </div>
 

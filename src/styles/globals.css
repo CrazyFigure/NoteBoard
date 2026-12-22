@@ -6871,8 +6871,23 @@ button.nb-callout-icon:active {
 .nb-touch-text-menu {
   overscroll-behavior: contain;
 }
-.nb-touch-text-menu > button {
+.nb-selection-actions {
+  display: contents;
+}
+.nb-touch-text-menu > .nb-selection-actions {
+  display: block;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.nb-touch-text-menu > button,
+.nb-touch-text-menu > .nb-selection-actions > button {
   min-height: 44px;
+}
+/* 分隔固定的删除操作和可滚动的格式操作，避免误触。 */
+.nb-touch-text-menu > .nb-selection-actions + button {
+  flex-shrink: 0;
+  margin-top: 4px;
+  box-shadow: 0 -1px var(--editor-border, rgba(0, 0, 0, 0.12));
 }
 
 /* 右键扩选沿用编辑器菜单的悬停与按下反馈。 */

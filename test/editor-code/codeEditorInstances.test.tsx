@@ -152,6 +152,32 @@ describe('编辑器能力注册表（code 实例）', () => {
     }
   });
 
+  it('光标处扩选才出现末尾删除按钮，删除后可以撤销且不写剪贴板', () => {
+    const { root, host } = mountEditor(KEY_B);
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = vi.fn();
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      const view = EditorView.findFromDOM(host.querySelector('.cm-editor')!)!;
+      act(() => { view.contentDOM.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })); });
+      const menu = host.querySelector<HTMLElement>('[role="menu"]')!;
+      expect(menu.textContent).not.toContain('删除选区');
+      act(() => (menu.lastElementChild as HTMLButtonElement).click());
+      const remove = menu.lastElementChild as HTMLButtonElement;
+      expect(remove.textContent).toBe('删除选区');
+      act(() => remove.click());
+      expect(view.state.doc.length).toBe(0);
+      expect(menu.isConnected).toBe(false);
+      expect(writeText).not.toHaveBeenCalled();
+      act(() => { expect(undoDocumentHistory(KEY_B)).toBe(true); });
+      expect(view.state.doc.toString()).toBe('hello b');
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+      unmountEditor(root, host);
+    }
+  });
+
   it('输入暂存后立即保存/撤销不丢字，改回基线立即消除脏态', async () => {
     const mounted = mountEditor(KEY_B);
     try {
