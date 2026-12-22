@@ -6866,3 +6866,19 @@ button.nb-callout-icon:active {
 [data-compact='true'] .nb-chart-export-btn:has(> svg) > span {
   display: none;
 }
+
+/* 长按弹出的菜单保留足够的触摸高度，滚到边缘时不带动正文。 */
+.nb-touch-text-menu {
+  overscroll-behavior: contain;
+}
+.nb-touch-text-menu > button {
+  min-height: 44px;
+}
+
+/* 右键扩选沿用编辑器菜单的悬停与按下反馈。 */
+.nb-context-menu .nb-text-select:hover {
+  background: var(--editor-selection-background, rgba(59, 130, 246, 0.12)) !important;
+}
+.nb-context-menu .nb-text-select:active {
+  background: var(--toolbar-active, rgba(125, 125, 125, 0.2)) !important;
+}

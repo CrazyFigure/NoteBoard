@@ -10,6 +10,7 @@
 // 3. 编辑器内核持有内容权威副本，store 里的是防抖后镜像。
 // 4. onUpdate 500ms → store；自动保存间隔（默认 1s）→ 盘（auto 策略，VisualKernel/源码模式各自实现）。
 
+import { useCodeMenu } from '../editor-code/useCodeMenu';
 import { trackCodeSelection } from '../session/cursorSelection';
 import { useEffect, useRef, useState, useCallback } from 'react';
 import type { Editor } from '@tiptap/core';
@@ -167,6 +168,7 @@ export function TipTapEditor({ docKey, onEditorReady }: TipTapEditorProps) {
   // 持有最新 TipTap 实例，供仅按 docKey 注册的卸载清理读取，避免模式切换触发误清理
   const tipTapEditorRef = useRef<Editor | null>(null);
   const sourceViewRef = useRef<EditorView | null>(null);
+  const codeMenu = useCodeMenu(sourceViewRef, viewMode === 'source');
   const sourceDivRef = useRef<HTMLDivElement>(null);
   const storeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const diskTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1044,8 +1046,10 @@ export function TipTapEditor({ docKey, onEditorReady }: TipTapEditorProps) {
         }}
       >
         {largeBanner}
+        {codeMenu.menu}
         <div
           ref={sourceDivRef}
+          {...codeMenu.handlers}
           style={{
             width: '100%',
             // 横幅出现和收起时仅重新分配高度，源码视图和选区始终保留在同一个挂载点。

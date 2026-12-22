@@ -104,6 +104,30 @@ async function renderMenu(editor: Editor) {
 }
 
 describe('纯文本复制右键菜单', () => {
+  it('段内扩选后就地切换到全选，保留菜单和最新复制范围', async () => {
+    const editor = createEditor('甲**乙**丙\n\n下一段');
+    editor.commands.setTextSelection({ from: 2, to: 3 });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const { button, onClose } = await renderMenu(editor);
+    const select = button.nextElementSibling as HTMLButtonElement;
+    expect(select.textContent).toBe('扩选整段');
+    await act(async () => select.click());
+    expect(serializeSelectionPlainText(editor)).toBe('甲乙丙');
+    expect(select.textContent).toBe('全选');
+    await act(async () => select.click());
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => button.click());
+    expect(writeText).toHaveBeenCalledWith('甲乙丙\n\n下一段');
+  });
+
+  it('跨段时直接提供全选', async () => {
+    const editor = createEditor('甲乙丙\n\n下一段');
+    editor.commands.setTextSelection({ from: 2, to: 7 });
+    const { button } = await renderMenu(editor);
+    expect(button.nextElementSibling?.textContent).toBe('全选');
+  });
+
   it('在粘贴下面复制选区，复制后文档和选区保持不变', async () => {
     const editor = createEditor('**正文**');
     const before = editor.state;

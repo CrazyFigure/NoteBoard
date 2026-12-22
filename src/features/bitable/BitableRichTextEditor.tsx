@@ -14,6 +14,7 @@ import { buildExtensions } from '../editor-md/extensions';
 import { parseMarkdown, serializeMarkdown } from '../editor-md/serialize';
 import { EditorBubbleMenu, TableToolbar } from '../editor-md/bubbleMenu';
 import { BlockDragHandle } from '../editor-md/blockDragHandle';
+import { useRichTextMenu } from '../editor-md/useRichTextMenu';
 import { EditorContextMenu } from '../editor-md/EditorContextMenu';
 import { handlePastedImageFile } from '../editor-md/imagePaste';
 import { PasteFormatPrompt } from '../editor-md/PasteFormatPrompt';
@@ -170,7 +171,6 @@ export function BitableRichTextEditor({
    */
   const lastEmittedRef = useRef<string>(value);
   const [sourceDraft, setSourceDraft] = useState(value);
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; hasSelection: boolean } | null>(null);
 
   // 实例标识只在首次渲染分配，用于链接请求的定向分发
   const [instanceKey] = useState(() => `bitable-rte:${++nextInstanceId}`);
@@ -301,7 +301,6 @@ export function BitableRichTextEditor({
 
   // 切到源码模式时，用编辑器当前内容的 Markdown 覆盖草稿，保证不丢未同步的编辑
   const handleSwitchToSource = useCallback(() => {
-    setContextMenu(null);
     if (editor && !editor.isDestroyed) {
       const md = serializeMarkdown(editor);
       setSourceDraft(md);
@@ -379,22 +378,6 @@ export function BitableRichTextEditor({
   // 图片插入等按文档目录保存资源：取所在多维表格文档
   const activeDocKey = useWindowStore((s) => s.activeKey) ?? '';
 
-  // 右键菜单：与笔记本一致，空选区时先把光标移到点击处，使「在此处插入」符合直觉
-  const handleContextMenu = (e: React.MouseEvent) => {
-    if (!editor || editor.isDestroyed) return;
-    // 节点内部的输入框（图表源码、公式等）保留原生菜单，便于复制粘贴
-    const target = e.target as HTMLElement | null;
-    if (target?.closest('input, textarea')) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const { empty } = editor.state.selection;
-    if (empty) {
-      const pos = editor.view.posAtCoords({ left: e.clientX, top: e.clientY });
-      if (pos) editor.commands.setTextSelection(pos.pos);
-    }
-    setContextMenu({ x: e.clientX, y: e.clientY, hasSelection: !empty });
-  };
-
   /**
    * 点击编辑区留白（四周内边距、内容下方的空白）时把光标送进正文
    * 正文元素只有内容高度，留白属于外层滚动容器，ProseMirror 收不到这些点击，
@@ -432,6 +415,7 @@ export function BitableRichTextEditor({
   };
 
   const isRich = mode === 'rich';
+  const { position: contextMenu, handlers, close: closeMenu } = useRichTextMenu(editor, isRich);
 
   return (
     <div className="nb-bitable-rte" style={{ minHeight }}>
@@ -452,17 +436,17 @@ export function BitableRichTextEditor({
         className="nb-bitable-rte-body"
         style={{ minHeight, display: isRich ? 'block' : 'none' }}
         onMouseDown={handleBodyMouseDown}
-        onContextMenu={handleContextMenu}
+        {...handlers}
       >
-        {isRich && editor && <EditorBubbleMenu editor={editor} onOpenLinkModal={() => void handleLink()} />}
+        {isRich && editor && !contextMenu && <EditorBubbleMenu editor={editor} onOpenLinkModal={() => void handleLink()} />}
         {isRich && editor && <TableToolbar editor={editor} />}
         {isRich && editor && <BlockDragHandle editor={editor} formatMenu={false} />}
         {isRich && editor && contextMenu && (
           <EditorContextMenu
             editor={editor}
-            position={{ x: contextMenu.x, y: contextMenu.y }}
-            hasSelection={contextMenu.hasSelection}
-            onClose={() => setContextMenu(null)}
+            position={contextMenu}
+            hasSelection={!editor.state.selection.empty}
+            onClose={closeMenu}
             onOpenLinkModal={() => void handleLink()}
           />
         )}

@@ -2,6 +2,7 @@
 // 左侧代码编辑 + 右侧实时渲染预览 + 缩放平移 + SVG/PNG 复制与导出
 // 详见 docs/09-开发路线图.md
 
+import { useCodeMenu } from '../editor-code/useCodeMenu';
 import { trackCodeSelection } from '../session/cursorSelection';
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import '../../styles/canvasEditors.css';
@@ -113,6 +114,7 @@ export function DiagramSplitEditor({ docKey }: DiagramSplitEditorProps) {
 
   const editorContainerRef = useRef<HTMLDivElement>(null);
   const editorViewRef = useRef<EditorView | null>(null);
+  const codeMenu = useCodeMenu(editorViewRef, paneMode !== 'preview');
   const renderTokenRef = useRef(0);
 
   // 归一化展示 SVG 的像素尺寸，确保独立 .mermaid / .puml 编辑器按真实宽高计算视口自适应缩放
@@ -490,6 +492,7 @@ export function DiagramSplitEditor({ docKey }: DiagramSplitEditorProps) {
         {/* 左侧代码编辑区（常驻 DOM，切换模式不销毁） */}
         <div
           ref={editorContainerRef}
+          {...codeMenu.handlers}
           style={{
             display: paneMode === 'preview' ? 'none' : 'block',
             width: paneMode === 'split' && !stacked ? `calc(${splitRatio * 100}% - 4px)` : '100%',
@@ -499,6 +502,7 @@ export function DiagramSplitEditor({ docKey }: DiagramSplitEditorProps) {
           }}
         />
 
+        {codeMenu.menu}
         {/* 分栏可拖拽分隔条 (Sash) */}
         {paneMode === 'split' && (
           <Tooltip content="拖拽调节分栏比例，双击居中复位 (50%)" side="top" sideOffset={6}>

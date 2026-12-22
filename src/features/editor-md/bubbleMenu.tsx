@@ -554,6 +554,8 @@ export function EditorBubbleMenu({
     state: { selection: Selection };
   }) => {
     const { selection } = state;
+    // 触屏长按选区由右键菜单接管，拖动手柄时避免第二层工具栏挡住文字。
+    if (currentEditor.view.dom.inputMode === 'none') return false;
     if (selection.empty) return false;
     // 鼠标仍按住（正在拖选）时暂不显示
     if (pointerSelectingRef.current) return false;

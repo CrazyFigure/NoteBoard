@@ -1,0 +1,191 @@
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type TouchEvent } from 'react';
+
+export interface TextMenuPosition {
+  x: number;
+  y: number;
+  touchHeight?: number;
+}
+
+// 手指松开后给原生选区手柄及编辑器同步选区留出时间，连续拖动会重新计时。
+const SETTLE_MS = 240;
+const HOLD_MS = 350;
+
+/** 优先放在选区外侧，跨屏选区退回避开松手点，长菜单在剩余空间内滚动。 */
+function touchPosition(root: HTMLElement, x: number, y: number): TextMenuPosition {
+  const selection = document.getSelection();
+  const rect = selection?.rangeCount && root.contains(selection.anchorNode)
+    ? selection.getRangeAt(0).getBoundingClientRect() : null;
+  const height = window.visualViewport?.height ?? window.innerHeight;
+  const gap = 36;
+  let top = rect?.height ? rect.top : y;
+  let bottom = rect?.height ? rect.bottom : y;
+  if (Math.max(top, height - bottom) < 200) top = bottom = Math.max(0, Math.min(y, height));
+  const above = top > height - bottom;
+  // 长菜单最多占半屏，给选区上下文和后续拖动留出空间。
+  const touchHeight = Math.max(80, Math.min(height / 2, (above ? top - 40 : height - bottom - 8) - gap));
+  return { x, y: above ? top - gap - touchHeight : bottom + gap, touchHeight };
+}
+
+/** 部分 WebView 拦截原生菜单后不会选词。用实际排版坐标定位，保留已有选区内的长按。 */
+function startSelection(root: HTMLElement, x: number, y: number) {
+  const selection = document.getSelection();
+  const start = document.caretRangeFromPoint?.(x, y);
+  if (!selection || !start || !root.contains(start.startContainer)) return;
+  if (!selection.isCollapsed && root.contains(selection.anchorNode) &&
+      selection.getRangeAt(0).isPointInRange(start.startContainer, start.startOffset)) return start;
+
+  // 先禁用软键盘再同步 DOM 焦点，确保两种编辑器都能接收 selectionchange。
+  root.focus({ preventScroll: true });
+  const node = start.startContainer;
+  const word = start.cloneRange();
+  if (node.nodeType === Node.TEXT_NODE && typeof Intl.Segmenter === 'function') {
+    const text = node.textContent ?? '';
+    const part = new Intl.Segmenter(undefined, { granularity: 'word' })
+      .segment(text).containing(Math.min(start.startOffset, text.length - 1));
+    if (part?.isWordLike) {
+      word.setStart(node, part.index);
+      word.setEnd(node, part.index + part.segment.length);
+    }
+  }
+  selection.removeAllRanges();
+  selection.addRange(word);
+  return start;
+}
+
+/** 鼠标右键即时处理。触屏保留系统选词和拖柄，只延迟自绘菜单，不打断原生焦点。 */
+export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition) => void) {
+  const [position, setPosition] = useState<TextMenuPosition | null>(null);
+  // 部分内核将轻点已选文字合成为鼠标菜单事件，记录最近一次轻点以识别它。
+  const lastTap = useRef(-Infinity);
+  const gesture = useRef<{ cancel: () => void; request: () => void } | null>(null);
+  const close = useCallback(() => {
+    gesture.current?.cancel();
+    setPosition(null);
+  }, []);
+
+  useEffect(() => {
+    if (!enabled) close();
+    return () => gesture.current?.cancel();
+  }, [enabled, close]);
+
+  function onTouchStartCapture(event: TouchEvent) {
+    const target = event.target as Element;
+    if (target.closest('.nb-context-menu')) return;
+    close();
+    const editable = target.closest<HTMLElement>('.ProseMirror, .cm-content');
+    if (!enabled || !editable || event.touches.length !== 1 ||
+        target.closest('input,textarea,select,[contenteditable="false"]')) return;
+
+    const root = editable;
+    let anchor: Range | undefined;
+    const start = event.touches[0];
+    let x = start.clientX;
+    let y = start.clientY;
+    let down = true;
+    let requested = false;
+    let menuAction = false;
+    let timer = 0;
+    const controller = new AbortController();
+    const options = { capture: true, signal: controller.signal };
+    const original = root.getAttribute('inputmode');
+
+    function cancel() {
+      clearTimeout(timer);
+      controller.abort();
+      if (requested) {
+        if (original === null) root.removeAttribute('inputmode');
+        else root.setAttribute('inputmode', original);
+      }
+      gesture.current = null;
+    }
+
+    function settle() {
+      if (down || !requested) return;
+      clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (!root.isConnected) return close();
+        const point = touchPosition(root, x, y);
+        prepare(point);
+        setPosition(point);
+      }, SETTLE_MS);
+    }
+
+    // 在系统长按聚焦之前禁止软键盘，普通轻点和滚动不改变输入模式。
+    function request() {
+      if (!requested) {
+        requested = true;
+        root.setAttribute('inputmode', 'none');
+        const keyboard = (navigator as Navigator & { virtualKeyboard?: { hide(): void } }).virtualKeyboard;
+        keyboard?.hide();
+        anchor = startSelection(root, x, y);
+      }
+      settle();
+    }
+
+    gesture.current = { cancel, request };
+    timer = window.setTimeout(request, HOLD_MS);
+    document.addEventListener('touchmove', (e) => {
+      if (!down) return;
+      x = e.touches[0].clientX;
+      y = e.touches[0].clientY;
+      // 长按成立前的明显位移是滚动，不应在松手后弹菜单。
+      if (!requested) {
+        if (Math.hypot(x - start.clientX, y - start.clientY) > 10) cancel();
+        return;
+      }
+      // 长按后直接拖动选区，禁止这次手势滚动页面；普通滑动仍由浏览器处理。
+      if (!anchor) return;
+      if (e.cancelable) e.preventDefault();
+      const end = document.caretRangeFromPoint(x, y);
+      if (end && root.contains(end.startContainer)) {
+        document.getSelection()?.setBaseAndExtent(anchor.startContainer, anchor.startOffset, end.startContainer, end.startOffset);
+      }
+    }, { ...options, passive: false });
+    document.addEventListener('touchend', (e) => {
+      down = false;
+      if (!requested) {
+        lastTap.current = performance.now();
+        return cancel();
+      }
+      // 防止松手后合成的单击折叠刚选中的范围。
+      if (e.cancelable) e.preventDefault();
+      settle();
+    }, { ...options, passive: false, once: true });
+    document.addEventListener('touchcancel', close, options);
+    // 只监听窗口失焦。捕获元素 blur 会在焦点从工具栏转入正文时提前取消长按。
+    window.addEventListener('blur', close, { signal: controller.signal });
+    document.addEventListener('pointerdown', (e) => {
+      // 菜单内扩选产生的 selectionchange 不应重开菜单或改变位置。
+      if ((e.target as Element).closest('.nb-context-menu')) {
+        menuAction = true;
+        return;
+      }
+      close();
+    }, options);
+    document.addEventListener('selectionchange', () => {
+      if (!requested || down || menuAction) return;
+      const selection = document.getSelection();
+      if (!root.contains(selection?.anchorNode ?? null)) return close();
+      setPosition(null);
+      settle();
+    }, options);
+  }
+
+  function onContextMenu(event: MouseEvent) {
+    if (!enabled || (event.target as Element).closest('input,textarea,select,.nb-context-menu')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (gesture.current) {
+      gesture.current.request();
+      return;
+    }
+    // Android 轻点已有选区也可能补发 contextmenu，不能按鼠标右键重新聚焦。
+    if ((event.nativeEvent as PointerEvent).pointerType === 'touch' ||
+        (event.button !== 2 && performance.now() - lastTap.current < SETTLE_MS)) return;
+    const point = { x: event.clientX, y: event.clientY };
+    prepare(point);
+    setPosition(point);
+  }
+
+  return { position, close, handlers: { onContextMenu, onTouchStartCapture } };
+}

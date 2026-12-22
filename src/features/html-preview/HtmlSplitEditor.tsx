@@ -2,6 +2,7 @@
 // 左侧源码编辑 + 右侧安全预览（沙箱 iframe，不执行脚本），顶部切换分屏 / 源码 / 预览
 // 布局与交互对齐 Mermaid 图表编辑器；完整效果（含脚本）可一键交给系统浏览器打开
 
+import { useCodeMenu } from '../editor-code/useCodeMenu';
 import { trackCodeSelection } from '../session/cursorSelection';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { ReactNode } from 'react';
@@ -113,6 +114,7 @@ export function HtmlSplitEditor({ docKey }: HtmlSplitEditorProps) {
 
   const editorContainerRef = useRef<HTMLDivElement>(null);
   const editorViewRef = useRef<EditorView | null>(null);
+  const codeMenu = useCodeMenu(editorViewRef, paneMode !== 'preview');
   const languageCompartmentRef = useRef<Compartment>(new Compartment());
   const iframeRef = useRef<HTMLIFrameElement>(null);
   // 刷新前记录的预览滚动位置，新文档加载后恢复，避免每次输入都跳回顶部
@@ -457,6 +459,7 @@ export function HtmlSplitEditor({ docKey }: HtmlSplitEditorProps) {
         {/* 源码编辑区（常驻 DOM，切换模式不销毁） */}
         <div
           ref={editorContainerRef}
+          {...codeMenu.handlers}
           style={{
             display: paneMode === 'preview' ? 'none' : 'block',
             width: paneMode === 'split' && !stacked ? `calc(${splitRatio * 100}% - 4px)` : '100%',
@@ -466,6 +469,7 @@ export function HtmlSplitEditor({ docKey }: HtmlSplitEditorProps) {
           }}
         />
 
+        {codeMenu.menu}
         {/* 分栏可拖拽分隔条 */}
         {paneMode === 'split' && (
           <Tooltip content="拖拽调节分栏比例，双击复位" side="top" sideOffset={6}>

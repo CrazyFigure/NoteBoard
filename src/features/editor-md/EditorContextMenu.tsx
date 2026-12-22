@@ -4,6 +4,8 @@
 // 详见 docs/07-UI布局与交互规范.md
 
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { TextSelection } from '@tiptap/pm/state';
+import type { TextMenuPosition } from '../../core/editor/useTextMenu';
 import type { Editor } from '@tiptap/core';
 import { ALTERNATE_COPY_SHORTCUT, copySelectionAs, getAlternateCopyFormat, pasteFromClipboard } from './markdownClipboard';
 import { DEFAULT_DETAILS_SUMMARY, insertDetailsContent, requestDetailsSummaryFocus } from './detailsExtension';
@@ -60,6 +62,7 @@ import {
   Copy,
   Scissors,
   Clipboard,
+  TextSelect,
   ClipboardType,
   ClipboardCopy,
   ChevronRight,
@@ -74,7 +77,7 @@ import { formatShortcut } from '../../core/shortcuts';
 
 interface EditorContextMenuProps {
   editor: Editor;
-  position: { x: number; y: number } | null;
+  position: TextMenuPosition | null;
   hasSelection: boolean;
   onClose: () => void;
   onOpenLinkModal?: () => void;
@@ -140,10 +143,17 @@ const TEXT_FORMAT_ITEMS: Array<{
 export function EditorContextMenu({
   editor,
   position,
-  hasSelection,
+  hasSelection: initialSelection,
   onClose,
   onOpenLinkModal,
 }: EditorContextMenuProps) {
+  // 只扩展同一文本块中的文字，行内标记、软换行不会切断段落。节点及表格多选直接全选。
+  const selection = editor.state.selection;
+  const { $from, $to } = selection;
+  const expand = selection instanceof TextSelection && $from.sameParent($to) &&
+    ($from.parentOffset !== 0 || $to.parentOffset !== $to.parent.content.size);
+  const [expanded, setExpanded] = useState(false);
+  const hasSelection = expanded || initialSelection;
   const menuRef = useRef<HTMLDivElement>(null);
   // 二级子菜单容器引用，防止全局 mousedown 误判为点击外部而关闭
   const submenuRef = useRef<HTMLDivElement>(null);
@@ -294,12 +304,32 @@ export function EditorContextMenu({
     </button>
   );
 
+  // 直接更新编辑器选区，不关闭菜单、不重新聚焦，保留滚动位置与后续复制操作。
+  const selectButton = (
+    <button
+      type="button"
+      className="nb-text-select"
+      style={btnStyle}
+      onMouseEnter={() => setActiveSubmenu(null)}
+      onClick={() => {
+        if (expand) editor.commands.setTextSelection({ from: $from.start(), to: $from.end() });
+        else editor.commands.selectAll();
+        setExpanded(true);
+      }}
+    >
+      <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <TextSelect size={15} color="var(--accent-500, #3b82f6)" />
+        {expand ? '扩选整段' : '全选'}
+      </span>
+    </button>
+  );
+
   return (
     <>
       {/* ── 主右键菜单容器 ── */}
       <div
         ref={menuRef}
-        className="nb-context-menu"
+        className={position.touchHeight ? 'nb-context-menu nb-touch-text-menu' : 'nb-context-menu'}
         style={{
           position: 'fixed',
           top: menuTop ?? Math.max(adjustedY, 40),
@@ -313,9 +343,10 @@ export function EditorContextMenu({
           padding: '5px',
           minWidth: 195,
           // 上方预留 40px（与 top 下限一致）、下方 8px，只有视口实在放不下时才滚动
-          maxHeight: 'calc(100vh - 48px)',
+          maxHeight: position.touchHeight ?? 'calc(100vh - 48px)',
           overflowY: 'auto',
         }}
+        onMouseDown={(e) => e.preventDefault()}
         onClick={(e) => e.stopPropagation()}
       >
         {hasSelection ? (
@@ -380,6 +411,7 @@ export function EditorContextMenu({
             </button>
 
             {alternateCopyButton}
+            {selectButton}
 
             <div style={dividerStyle} />
 
@@ -682,6 +714,7 @@ export function EditorContextMenu({
             </button>
 
             {alternateCopyButton}
+            {selectButton}
 
             <div style={dividerStyle} />
 

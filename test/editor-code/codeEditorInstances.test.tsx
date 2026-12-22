@@ -74,6 +74,67 @@ describe('编辑器能力注册表（code 实例）', () => {
     seedDocument(KEY_B, 'hello b');
   });
 
+  it('触屏等待松手与选区稳定，取消或关闭时恢复键盘输入模式', () => {
+    const { root, host } = mountEditor(KEY_B);
+    vi.useFakeTimers();
+    try {
+      const body = host.querySelector<HTMLElement>('.cm-content')!;
+      const touch = (type: string) => {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        const touches = [{ clientX: 20, clientY: 100 }];
+        Object.assign(event, { touches, targetTouches: touches });
+        act(() => { body.dispatchEvent(event); });
+      };
+      touch('touchstart');
+      touch('touchcancel');
+      act(() => { vi.advanceTimersByTime(500); });
+      expect(body.hasAttribute('inputmode')).toBe(false);
+      touch('touchstart');
+      touch('contextmenu');
+      act(() => { vi.advanceTimersByTime(700); });
+      expect(body.getAttribute('inputmode')).toBe('none');
+      expect(host.querySelector('[role="menu"]')).toBeNull();
+      touch('touchend');
+      act(() => { vi.advanceTimersByTime(100); });
+      expect(host.querySelector('[role="menu"]')).toBeNull();
+      act(() => { vi.advanceTimersByTime(300); });
+      expect(host.querySelector('[role="menu"]')).toBeTruthy();
+      touch('pointerdown');
+      expect(body.hasAttribute('inputmode')).toBe(false);
+      expect(host.querySelector('[role="menu"]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      unmountEditor(root, host);
+    }
+  });
+
+  it('右键扩选逻辑行再全选，菜单保持挂载并复制最新范围', async () => {
+    const text = '第一行\n第二行';
+    seedDocument(KEY_B, text);
+    const { root, host } = mountEditor(KEY_B);
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      const view = EditorView.findFromDOM(host.querySelector('.cm-editor')!)!;
+      act(() => view.dispatch({ selection: { anchor: 6, head: 5 } }));
+      act(() => { view.contentDOM.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })); });
+      const [copy, , select] = host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]');
+      expect(select.textContent).toBe('扩选整段');
+      act(() => select.click());
+      expect(view.state.selection.main).toMatchObject({ from: 4, to: 7 });
+      expect(select.textContent).toBe('全选');
+      act(() => select.click());
+      expect(copy.isConnected).toBe(true);
+      await act(async () => copy.click());
+      expect(writeText).toHaveBeenCalledWith(text);
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+      unmountEditor(root, host);
+    }
+  });
+
   it('输入暂存后立即保存/撤销不丢字，改回基线立即消除脏态', async () => {
     const mounted = mountEditor(KEY_B);
     try {
