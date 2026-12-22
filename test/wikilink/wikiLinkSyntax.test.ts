@@ -82,6 +82,15 @@ describe('嵌入写法', () => {
 });
 
 describe('extractWikiLinks', () => {
+  it('独立缓存引用行时保留多链接、嵌入、转义、换行与定位偏移', () => {
+    const text = '正文'.repeat(6000) + '\r\n😀 [[笔记一#标题|别名]] ![[图片.png]] `[[忽略]]` \\[[转义]]\r\n[[文末]]';
+    const cached = extractWikiLinks(text, true);
+    expect(cached).toEqual(extractWikiLinks(text));
+    expect(cached.map((entry) => text.slice(entry.from, entry.to))).toEqual([
+      '[[笔记一#标题|别名]]', '![[图片.png]]', '[[文末]]',
+    ]);
+  });
+
   it('跳过缩进代码块，但列表内缩进的续段照常提取', () => {
     const markdown = [
       '段落 [[a]]',

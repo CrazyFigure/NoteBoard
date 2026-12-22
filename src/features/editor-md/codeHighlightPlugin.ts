@@ -9,6 +9,7 @@ import { AttrStep } from '@tiptap/pm/transform';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { normalizeLanguage, SINGLE_BLOCK_LIMIT } from './codeLanguages';
+import { BoundedCache } from '../../core/perf/boundedCache';
 
 type Lowlight = ReturnType<typeof import('./lowlight').getLowlight>;
 
@@ -29,9 +30,10 @@ interface Token {
 
 const codeHighlightKey = new PluginKey<DecorationSet>('nb-code-highlight');
 
-/** 着色结果缓存上限：按「语言 + 文本」缓存，未改动的代码块在每次输入时直接复用 */
-const TOKEN_CACHE_LIMIT = 200;
-const tokenCache = new Map<string, Token[]>();
+/** 保留常用的 200 个代码块，大块连续编辑时限制旧文本和区间对象的驻留量。 */
+const tokenCache = new BoundedCache<Token[]>(200, 4 * 1024 * 1024);
+// 每个区间含两个偏移、样式类名和数组引用，取近似开销避免逐个遍历。
+const TOKEN_BYTES = 96;
 
 let lowlightInstance: Lowlight | null = null;
 let lowlightLoading: Promise<Lowlight> | null = null;
@@ -105,12 +107,7 @@ function tokenize(lowlight: Lowlight, language: string, text: string): Token[] {
     }
   }
 
-  // 超出上限时淘汰最早写入的一条
-  if (tokenCache.size >= TOKEN_CACHE_LIMIT) {
-    const oldest = tokenCache.keys().next().value;
-    if (oldest !== undefined) tokenCache.delete(oldest);
-  }
-  tokenCache.set(cacheKey, tokens);
+  tokenCache.set(cacheKey, tokens, tokens.length * TOKEN_BYTES);
   return tokens;
 }
 

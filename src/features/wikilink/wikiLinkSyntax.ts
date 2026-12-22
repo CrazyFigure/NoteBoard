@@ -112,7 +112,7 @@ function maskInlineCode(line: string): string {
  * 跳过 front matter、围栏代码块、行内代码与反斜杠转义的 `\[[`，与可视化模式的解析结果保持一致
  * （结果顺序与可视化文档中双链节点的顺序一致，反向链接据此定位）。
  */
-export function extractWikiLinks(markdown: string): WikiLinkOccurrence[] {
+export function extractWikiLinks(markdown: string, detachLines = false): WikiLinkOccurrence[] {
   const result: WikiLinkOccurrence[] = [];
   // 快速路径：绝大多数文档没有双链
   if (!markdown.includes('[[')) return result;
@@ -166,7 +166,13 @@ export function extractWikiLinks(markdown: string): WikiLinkOccurrence[] {
       continue;
     }
     if (!fence && line.includes('[[')) {
-      const masked = maskInlineCode(line);
+      // V8 的切片可能引用整篇正文，直接 structuredClone 字符串仍可复用切片。
+      // 入缓存前仅对含双链的行做一次无损序列化，链接内文也从独立行提取。
+      const source = detachLines && line.length < markdown.length
+        ? JSON.parse(JSON.stringify(line)) as string
+        : line;
+      const lineText = source.replace(/\r$/, '');
+      const masked = maskInlineCode(source);
       WIKI_LINK_GLOBAL.lastIndex = 0;
       for (let match = WIKI_LINK_GLOBAL.exec(masked); match; match = WIKI_LINK_GLOBAL.exec(masked)) {
         if (!match[1].trim()) continue;
@@ -179,7 +185,7 @@ export function extractWikiLinks(markdown: string): WikiLinkOccurrence[] {
           from: offset + match.index - (embed ? 1 : 0),
           to: offset + match.index + match[0].length,
           line: lineIndex,
-          lineText: line.replace(/\r$/, ''),
+          lineText,
         });
       }
     }

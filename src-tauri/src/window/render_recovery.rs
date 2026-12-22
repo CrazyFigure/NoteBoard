@@ -101,9 +101,15 @@ mod windows_impl {
 
     pub fn attach<R: tauri::Runtime>(webview: tauri::Webview<R>) {
         let label = webview.label().to_string();
+        // 在 UI 线程获取顶层窗口，最小化和托盘隐藏不会可靠传递给 WebView 子窗口。
+        let hwnd = webview.window().hwnd().map(|hwnd| hwnd.0 as isize);
         // 回调内持有 tauri::Webview 句柄而非 COM 控制器，避免 CoreWebView2 ↔ 控制器循环引用导致关窗后泄漏
         let handle = webview.clone();
         let result = webview.with_webview(move |platform| unsafe {
+            match hwnd {
+                Ok(hwnd) => super::super::webview_memory::attach(hwnd, platform.controller()),
+                Err(error) => log::warn!("[webview-memory] {label} 读取窗口句柄失败：{error}"),
+            }
             let core = match platform.controller().CoreWebView2() {
                 Ok(core) => core,
                 Err(e) => {

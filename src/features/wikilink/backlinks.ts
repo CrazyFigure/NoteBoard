@@ -4,6 +4,7 @@
 // 已打开的文档直接使用内存中的最新内容（未保存的修改同样计入）。
 
 import * as ipc from '../../core/ipc/commands';
+import { BoundedCache } from '../../core/perf/boundedCache';
 import { useDocumentStore } from '../../stores/documentStore';
 import { pathKey } from '../explorer/pathUtils';
 import { loadNoteIndex, resolveVaultRoot, resolveWikiTarget, type NoteEntry, type NoteIndexSnapshot } from './noteIndex';
@@ -41,7 +42,20 @@ interface CachedLinks {
 }
 
 /** 路径比较键 → 提取结果 */
-const linkCache = new Map<string, CachedLinks>();
+const linkCache = new BoundedCache<CachedLinks>(20000, 16 * 1024 * 1024);
+
+/** 提取结果按行有序。同一行的多个链接共享上下文，只计算一次行文本。 */
+function linkBytes(links: WikiLinkOccurrence[]): number {
+  let bytes = 0;
+  let lastLine = -1;
+  for (const link of links) {
+    // 每处引用含位置、行号、内文及对象引用，按近似大小计费。
+    bytes += 96 + link.inner.length * 2;
+    if (lastLine !== link.line) bytes += link.lineText.length * 2;
+    lastLine = link.line;
+  }
+  return bytes;
+}
 
 /** 已打开文档的内存内容（含未保存修改）；未加载正文的返回 null */
 function openDocumentContent(path: string): string | null {
@@ -62,8 +76,8 @@ export async function readWikiLinks(entry: NoteEntry): Promise<WikiLinkOccurrenc
   if (entry.size > MAX_SCANNED_FILE_SIZE) return [];
   try {
     const payload = await ipc.readDocument(entry.path);
-    const links = extractWikiLinks(payload.content ?? '');
-    linkCache.set(key, { mtime: entry.mtime, size: entry.size, links });
+    const links = extractWikiLinks(payload.content ?? '', true);
+    linkCache.set(key, { mtime: entry.mtime, size: entry.size, links }, linkBytes(links));
     return links;
   } catch {
     // 文件在扫描期间被删除或不可读：视为无链接

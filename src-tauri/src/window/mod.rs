@@ -3,6 +3,9 @@ pub mod intent;
 pub mod commands;
 pub mod print_pdf;
 pub mod render_recovery;
+// 仅 Windows 使用 WebView2 控制器和原生窗口消息。
+#[cfg(windows)]
+mod webview_memory;
 // GTK 原生打开对话框显式展开路径输入框，仅 Linux 装配。
 #[cfg(target_os = "linux")]
 pub mod path_dialog;

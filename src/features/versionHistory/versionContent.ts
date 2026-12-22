@@ -3,10 +3,10 @@
 
 import { useEffect, useState } from 'react';
 import * as ipc from '../../core/ipc/commands';
+import { BoundedCache } from '../../core/perf/boundedCache';
 
-/** 缓存上限：超出后淘汰最早放入的版本 */
-const CACHE_LIMIT = 24;
-const cache = new Map<string, string>();
+/** 仅限制已解压的历史预览副本，磁盘版本、当前视图和编辑器撤销记录不参与淘汰。 */
+const cache = new BoundedCache<string>(24, 32 * 1024 * 1024);
 const inflight = new Map<string, Promise<string>>();
 
 function cacheKey(path: string, id: string): string {
@@ -24,12 +24,7 @@ export function loadVersionContent(path: string, id: string, cacheable = true): 
     .historyRead(path, id)
     .then((result) => {
       if (cacheable) {
-        cache.set(key, result.content);
-        while (cache.size > CACHE_LIMIT) {
-          const oldest = cache.keys().next().value;
-          if (oldest === undefined) break;
-          cache.delete(oldest);
-        }
+        cache.set(key, result.content, result.content.length * 2);
       }
       return result.content;
     })
