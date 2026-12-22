@@ -358,7 +358,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
             {/* 0. 设置搜索结果：有查询内容时替代当前栏目 */}
             {searching && <SettingsSearchResults results={searchResults} onSelect={jumpToSetting} />}
 
-            {/* 1. 外观：主题配色与标题栏按钮，修改配色时展示临时预览。 */}
+            {/* 1. 外观：主题配色与标题栏按钮，修改后即时生效并保存。 */}
             {shownTab === 'appearance' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
                 <AppearancePanel />

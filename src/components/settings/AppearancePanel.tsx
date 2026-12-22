@@ -1,6 +1,6 @@
-// 外观页只修改临时副本，保存时才切换全局样式及同步其它窗口。
+// 外观页修改即时生效并串行自动保存，顶部预览同步反映当前外观。
 import { useEffect, useRef, useState } from 'react';
-import { Check, Clock3, Monitor, Moon, Palette as PaletteIcon, Sun } from 'lucide-react';
+import { Check, Clock3, Monitor, Moon, Palette as PaletteIcon, RotateCcw, Sun } from 'lucide-react';
 import type { AppearanceSettings, Palette, Paper, Personalization } from '../../core/ipc/types';
 import { IS_WEB } from '../../core/platform';
 import { systemAccent } from '../../core/ipc/commands';
@@ -16,7 +16,9 @@ import {
 } from '../../core/theme/paper';
 import { DEFAULT_SETTINGS, useSettingsStore } from '../../stores/settingsStore';
 import { showToast } from '../../stores/toastStore';
+import { Tooltip } from '../Tooltip';
 import { PaperSettings } from './PaperSettings';
+import { SettingsSelect, type SettingsSelectOption } from './SettingsSelect';
 import './appearance.css';
 
 const modes = [
@@ -24,16 +26,31 @@ const modes = [
   ['system', '跟随系统', Monitor],
   ['schedule', '定时切换', Clock3],
 ] as const;
+/** 判断外观设置是否与默认值一致 */
+function isDefaultAppearance(a: AppearanceSettings): boolean {
+  const def = DEFAULT_SETTINGS.appearance;
+  const paper = paperFor(a);
+  const config = a.personalization ?? {};
+  return (
+    a.themeMode === def.themeMode &&
+    paired(a, false).id === def.systemLightTheme &&
+    paired(a, true).id === def.systemDarkTheme &&
+    paper.kind === 'plain' &&
+    !paper.image &&
+    (config.accent ?? 'theme') === 'theme' &&
+    (config.lightAt ?? '07:00') === '07:00' &&
+    (config.darkAt ?? '19:00') === '19:00'
+  );
+}
+
 /** 小型笔记预览，不挂载编辑器。更换或关闭时及时释放临时 URL。 */
 function Preview({
   p,
   paper,
-  drafts,
   accent,
 }: {
   p: Palette;
   paper: Paper;
-  drafts: Map<string, Blob>;
   accent: string;
 }) {
   const [image, setImage] = useState<string>();
@@ -50,7 +67,7 @@ function Preview({
       return;
     }
     if (id)
-      void Promise.resolve(drafts.get(id) ?? readImage(id))
+      void readImage(id)
         .then((blob) => {
           if (!disposed) {
             url = URL.createObjectURL(blob);
@@ -64,7 +81,7 @@ function Preview({
       disposed = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [id, drafts]);
+  }, [id]);
   const ink = readable(accent, p.bg);
   const style = paperStyle(paper, isDark(p), image);
   return (
@@ -111,16 +128,19 @@ function Preview({
 export function AppearancePanel() {
   const saved = useSettingsStore((s) => s.settings.appearance);
   const save = useSettingsStore((s) => s.setAppearance);
-  // 独立预览不临时改写全局样式，退出设置时自动丢弃未保存的草稿。
-  const [draft, setDraft] = useState<AppearanceSettings>();
+  // 乐观更新当前界面并串行持久化，保证连续点击不丢失或闪回旧状态。
+  const [optimistic, setOptimistic] = useState<AppearanceSettings>();
   const [busy, setBusy] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [pickingImage, setPickingImage] = useState(false);
+  const [timeDraft, setTimeDraft] = useState<{ lightAt: string; darkAt: string }>();
   const [night, setNight] = useState<boolean>();
   const [systemColor, setSystemColor] = useState<string | null>();
-  const drafts = useRef(new Map<string, Blob>()).current;
+  const latestRef = useRef<AppearanceSettings | undefined>(undefined);
+  const pendingCountRef = useRef(0);
+  const queueRef = useRef<Promise<void>>(Promise.resolve());
   // 即使设置对象未变，系统亮暗切换时预览也要刷新。
   useSettingsStore((s) => s.resolvedTheme);
-  const a = draft ?? saved;
+  const a = optimistic ?? saved;
   const config = a.personalization ?? {};
   const mode = a.themeMode === 'system' || a.themeMode === 'schedule' ? a.themeMode : 'fixed';
   const matches =
@@ -132,10 +152,16 @@ export function AppearancePanel() {
   const paper = paperFor(a);
   const override = config.accent;
   const accent = accentFor(a, systemColor) ?? p.accent;
-  const lightAt = config.lightAt ?? '07:00';
-  const darkAt = config.darkAt ?? '19:00';
+  const lightAt = timeDraft?.lightAt ?? config.lightAt ?? '07:00';
+  const darkAt = timeDraft?.darkAt ?? config.darkAt ?? '19:00';
   const invalidTime = mode === 'schedule' && (!lightAt || !darkAt || lightAt === darkAt);
-  const missingImage = paper.kind === 'image' && !paper.image;
+  const isDefault = isDefaultAppearance(a) && !pickingImage && !timeDraft;
+
+  const accentOptions: SettingsSelectOption<NonNullable<Personalization['accent']>>[] = [
+    { value: 'theme', label: '跟随主题' },
+    ...(!IS_WEB || override === 'system' ? [{ value: 'system' as const, label: '跟随系统' }] : []),
+    ...(paper.kind === 'image' && paper.imageColor ? [{ value: 'image' as const, label: '跟随图片' }] : []),
+  ];
 
   useEffect(() => {
     let live = true;
@@ -150,69 +176,136 @@ export function AppearancePanel() {
     };
   }, [override]);
 
-  // 取消直接回到已保存的外观，换图后无需保留前一张临时图片。
-  function change(next: AppearanceSettings) {
-    for (const id of drafts.keys()) if (id !== paperFor(next).image) drafts.delete(id);
-    setDraft(next);
+  // 串行提交外观变更，失败时提示并回滚到已保存状态；单个任务失败不阻塞后续队列。
+  function commit(next: AppearanceSettings, newImage?: { id: string; blob: Blob }): Promise<boolean> {
+    latestRef.current = next;
+    pendingCountRef.current += 1;
+    setOptimistic(next);
+    const task = async () => {
+      const before = useSettingsStore.getState().settings.appearance;
+      const blobMap = newImage ? new Map([[newImage.id, newImage.blob]]) : new Map<string, Blob>();
+      try {
+        await commitImages(before, next, blobMap, () => save(next));
+        return true;
+      } catch {
+        showToast('无法保存外观，请检查本机存储空间或权限', 'error');
+        return false;
+      } finally {
+        pendingCountRef.current -= 1;
+        if (pendingCountRef.current === 0) {
+          latestRef.current = undefined;
+          setOptimistic(undefined);
+        }
+      }
+    };
+    const result = queueRef.current.then(task, task);
+    queueRef.current = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
   }
-  function patch(settings: Partial<Personalization>, top: Partial<AppearanceSettings> = {}) {
-    change({
-      ...a,
-      systemLightTheme: paired(a, false).id,
-      systemDarkTheme: paired(a, true).id,
+
+  // 以最新目标状态为基准合并增量字段，避免快速连点覆盖前一次选择。
+  function buildNext(settings: Partial<Personalization>, top: Partial<AppearanceSettings> = {}) {
+    const base = latestRef.current ?? saved;
+    const baseConfig = base.personalization ?? {};
+    return {
+      ...base,
+      systemLightTheme: paired(base, false).id,
+      systemDarkTheme: paired(base, true).id,
       ...top,
-      personalization: { ...config, ...settings },
-    });
+      personalization: { ...baseConfig, ...settings },
+    };
   }
+
+  function patch(settings: Partial<Personalization>, top: Partial<AppearanceSettings> = {}) {
+    void commit(buildNext(settings, top));
+  }
+
   function select(item: Palette) {
     const toDark = isDark(item);
     setNight(toDark);
     const key = toDark ? 'systemDarkTheme' : 'systemLightTheme';
     patch({}, automatic ? { [key]: item.id } : { themeMode: item.id });
   }
-  function reset() {
-    setDraft(undefined);
 
-    drafts.clear();
-
-    setNight(undefined);
-  }
-  async function apply() {
-    setSaving(true);
-    try {
-      await commitImages(saved, a, drafts, () => save(a));
-      reset();
-      showToast('外观已保存', 'success');
-    } catch {
-      showToast('无法保存外观，请检查本机存储空间或权限', 'error');
-    } finally {
-      setSaving(false);
+  // 定时切换时间非法时仅保留局部编辑值，避免把无效时间写入全局设置。
+  function updateScheduleTime(nextLightAt: string, nextDarkAt: string) {
+    if (!nextLightAt || !nextDarkAt || nextLightAt === nextDarkAt) {
+      setTimeDraft({ lightAt: nextLightAt, darkAt: nextDarkAt });
+      return;
     }
+    setTimeDraft(undefined);
+    patch({ lightAt: nextLightAt, darkAt: nextDarkAt });
   }
+
+  function patchPaper(next: Paper, newImage?: { id: string; blob: Blob }) {
+    const base = latestRef.current ?? saved;
+    const currentAccent = base.personalization?.accent;
+    const nextAccent =
+      currentAccent === 'image' && (next.kind !== 'image' || !next.imageColor) ? 'theme' : currentAccent;
+    if (!next.image && next.kind !== 'image') setPickingImage(false);
+    return commit(buildNext({ paper: next, accent: nextAccent }), newImage);
+  }
+
+  // 尚无已选图片时仅展开选图面板，避免将空的图片模式写入设置。
+  function handleSelectPaperKind(kind: Paper['kind']) {
+    if (kind === 'image' && !paper.image) {
+      setPickingImage(true);
+      return;
+    }
+    setPickingImage(false);
+    if (kind !== paper.kind) void patchPaper({ ...paper, kind });
+  }
+
+  async function handleImportImage(next: Paper, id: string, blob: Blob) {
+    const ok = await patchPaper(next, { id, blob });
+    if (ok) setPickingImage(false);
+    return ok;
+  }
+
+  function handleResetDefault() {
+    setPickingImage(false);
+    setTimeDraft(undefined);
+    setNight(undefined);
+    void commit(DEFAULT_SETTINGS.appearance).then((ok) => {
+      if (ok) showToast('已恢复默认外观', 'success');
+    });
+  }
+
   return (
     <section className="nb-ap" data-setting-id="theme">
-      <fieldset disabled={busy || saving}>
+      <fieldset disabled={busy}>
         <div className="nb-ap-row">
           <h3>主题配色方案</h3>
-          <button
-            className="nb-ap-link"
-            onClick={() => {
-              change(DEFAULT_SETTINGS.appearance);
-              setNight(undefined);
-            }}
-          >
-            恢复默认
-          </button>
+          <Tooltip content={isDefault ? '已是默认设置' : '恢复默认外观'}>
+            {/* 禁用的按钮不响应指针事件，外包一层保证提示仍可显示 */}
+            <span style={{ display: 'inline-flex' }}>
+              <button
+                type="button"
+                className="nb-btn-secondary"
+                disabled={isDefault || busy}
+                onClick={handleResetDefault}
+                style={{ padding: '4px 10px', fontSize: 12 }}
+              >
+                <RotateCcw size={13} />
+                恢复默认
+              </button>
+            </span>
+          </Tooltip>
         </div>
-        <Preview p={p} accent={accent} paper={paper} drafts={drafts} />
+        <Preview p={p} accent={accent} paper={paper} />
         <div className="nb-ap-modes">
           {modes.map(([id, label, Icon]) => (
             <button
               key={id}
+              type="button"
               aria-pressed={mode === id}
               onClick={() => {
-                patch({}, { themeMode: id === 'fixed' ? p.id : id });
+                setTimeDraft(undefined);
                 setNight(undefined);
+                patch({}, { themeMode: id === 'fixed' ? p.id : id });
               }}
             >
               <Icon size={14} />
@@ -223,10 +316,20 @@ export function AppearancePanel() {
         {mode === 'schedule' && (
           <div className="nb-ap-row">
             <label>
-              浅色 <input type="time" value={lightAt} onChange={(e) => patch({ lightAt: e.target.value })} />
+              浅色{' '}
+              <input
+                type="time"
+                value={lightAt}
+                onChange={(e) => updateScheduleTime(e.target.value, darkAt)}
+              />
             </label>
             <label>
-              深色 <input type="time" value={darkAt} onChange={(e) => patch({ darkAt: e.target.value })} />
+              深色{' '}
+              <input
+                type="time"
+                value={darkAt}
+                onChange={(e) => updateScheduleTime(lightAt, e.target.value)}
+              />
             </label>
             {invalidTime && <em>请选择两个不同的时间</em>}
           </div>
@@ -238,6 +341,7 @@ export function AppearancePanel() {
               return (
                 <button
                   key={String(d)}
+                  type="button"
                   aria-pressed={dark === d}
                   onClick={() => {
                     setNight(d);
@@ -254,6 +358,7 @@ export function AppearancePanel() {
           {PRESETS.filter((item) => !automatic || isDark(item) === dark).map((item) => (
             <button
               key={item.id}
+              type="button"
               className="nb-ap-card"
               aria-pressed={item.id === p.id}
               style={{ background: item.bg, color: item.text }}
@@ -270,49 +375,27 @@ export function AppearancePanel() {
         </div>
         <PaperSettings
           paper={paper}
-          drafts={drafts}
+          pickingImage={pickingImage}
+          onSelectKind={handleSelectPaperKind}
           busy={setBusy}
-          update={(next) =>
-            patch({
-              paper: next,
-              accent:
-                override === 'image' && (next.kind !== 'image' || !next.imageColor) ? 'theme' : override,
-            })
-          }
+          update={(next) => void patchPaper(next)}
+          onImportImage={handleImportImage}
         />
         {(!IS_WEB || override === 'system' || (paper.kind === 'image' && paper.imageColor)) && (
           <div className="nb-ap-row">
             <h3>强调色</h3>
-            <select
-              aria-label="强调色来源"
+            <SettingsSelect
+              ariaLabel="强调色来源"
               value={override ?? 'theme'}
-              onChange={(e) => patch({ accent: e.target.value as Personalization['accent'] })}
-            >
-              <option value="theme">跟随主题</option>
-              {(!IS_WEB || override === 'system') && <option value="system">跟随系统</option>}
-              {paper.kind === 'image' && paper.imageColor && <option value="image">跟随图片</option>}
-            </select>
+              options={accentOptions}
+              onChange={(value) => patch({ accent: value })}
+            />
           </div>
         )}
         {override === 'system' && systemColor === null && (
           <small>设备未提供系统强调色，已使用主题颜色。</small>
         )}
       </fieldset>
-      {(draft || busy) && (
-        <div className="nb-ap-actions">
-          {missingImage && !busy && <em>请选择背景图片</em>}
-          <button className="nb-btn-secondary" disabled={saving || busy} onClick={reset}>
-            取消
-          </button>
-          <button
-            className="nb-btn-primary"
-            disabled={busy || saving || invalidTime || missingImage}
-            onClick={() => void apply()}
-          >
-            {busy ? '正在处理' : saving ? '保存中' : '保存外观'}
-          </button>
-        </div>
-      )}
     </section>
   );
 }

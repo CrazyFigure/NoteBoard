@@ -3267,17 +3267,22 @@ input[type="checkbox"]:not(.nb-raw-checkbox):focus-visible {
   transition: color var(--transition-fast), transform var(--transition-fast);
 }
 
-.nb-settings-select:hover {
+.nb-settings-select:hover:not(:disabled) {
   border-color: var(--editor-border-focus);
   background: var(--toolbar-hover);
 }
 
-.nb-settings-select:hover .nb-settings-select-arrow {
+.nb-settings-select:hover:not(:disabled) .nb-settings-select-arrow {
   color: var(--editor-text);
 }
 
-.nb-settings-select:active {
+.nb-settings-select:active:not(:disabled) {
   background: var(--toolbar-active);
+}
+
+.nb-settings-select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 /* 展开或键盘聚焦：强调色描边 + 柔和外环 */
