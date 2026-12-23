@@ -670,7 +670,7 @@ export function EditorBubbleMenu({
     >
       <div
         className="nb-bubble-menu"
-        onTouchStartCapture={handleTextMenuTouch}
+        onTouchStartCapture={event => handleTextMenuTouch(event, editor.view.dom)}
         style={{
           display: 'flex',
           alignItems: 'center',

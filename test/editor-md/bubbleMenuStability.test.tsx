@@ -366,7 +366,7 @@ it('触摸展开和操作气泡子菜单时取消原生点按，滑动不触发�
     touch(trigger, 'touchstart');
     expect(touch(trigger, 'touchend').defaultPrevented).toBe(true);
     expect(policies).toEqual(['manual']);
-    expect(dom.hasAttribute('virtualkeyboardpolicy')).toBe(false);
+    expect(dom.getAttribute('virtualkeyboardpolicy')).toBe('manual');
     expect(document.activeElement).toBe(dom);
     expect(button.getAttribute('aria-expanded')).toBe('true');
     const color = getButton(host, 'button[aria-label="柠檬黄"]');
@@ -374,6 +374,27 @@ it('触摸展开和操作气泡子菜单时取消原生点按，滑动不触发�
     expect(touch(color, 'touchend').defaultPrevented).toBe(true);
     expect(button.getAttribute('data-active')).toBe('true');
     expect(editor.state.selection).toMatchObject({ from: 1, to: 3 });
+
+    // 已高亮的选区不能直接设文字颜色，先取消高亮再换色。
+    touch(trigger, 'touchstart');
+    touch(trigger, 'touchend');
+    const clear = Array.from(host.querySelectorAll('button')).find(el => el.textContent?.includes('清除高亮'))!;
+    touch(clear, 'touchstart');
+    touch(clear, 'touchend');
+    expect(button.getAttribute('data-active')).toBe('false');
+    expect(dom.getAttribute('virtualkeyboardpolicy')).toBe('manual');
+    const palette = getButton(host, 'button[aria-label="字体颜色"]');
+    touch(palette, 'touchstart');
+    touch(palette, 'touchend');
+    const red = getButton(host, 'button[aria-label="红色"]');
+    touch(red, 'touchstart');
+    touch(red, 'touchend');
+    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
+    expect(editor.getAttributes('textColor').color).toBe('#d44c47');
+    expect(dom.getAttribute('virtualkeyboardpolicy')).toBe('manual');
+    dom.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(dom.hasAttribute('virtualkeyboardpolicy')).toBe(false);
+    expect(dom.getAttribute('inputmode')).toBe('text');
   } finally {
     await cleanup();
   }

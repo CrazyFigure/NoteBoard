@@ -340,7 +340,7 @@ export function EditorContextMenu({
       {/* ── 主右键菜单容器 ── */}
       <div
         ref={menuRef}
-        onTouchStartCapture={handleTextMenuTouch}
+        onTouchStartCapture={event => handleTextMenuTouch(event, editor.view.dom)}
         className={position.touchHeight ? 'nb-context-menu nb-touch-text-menu' : 'nb-context-menu'}
         style={{
           position: 'fixed',
@@ -1137,7 +1137,7 @@ export function EditorContextMenu({
       {activeSubmenu && (
         <div
           ref={submenuRef}
-          onTouchStartCapture={handleTextMenuTouch}
+          onTouchStartCapture={event => handleTextMenuTouch(event, editor.view.dom)}
           className="nb-context-menu"
           style={{
             position: 'fixed',

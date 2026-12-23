@@ -3,14 +3,19 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { showEditorKeyboard } from '@/core/ipc/commands';
-import { useTextMenu } from '@/core/editor/useTextMenu';
+import { handleTextMenuTouch, useTextMenu } from '@/core/editor/useTextMenu';
 
 vi.mock('@/core/platform', () => ({ IS_MOBILE_UI: true, TARGET_PLATFORM: 'android' }));
 vi.mock('@/core/ipc/commands', () => ({ showEditorKeyboard: vi.fn(async () => {}) }));
 
 function Editor() {
-  const { handlers } = useTextMenu(true, () => {});
-  return <div className="ProseMirror" tabIndex={0} {...handlers}>hello world</div>;
+  const { handlers, position, close } = useTextMenu(true, () => {});
+  return <>
+    <div className="ProseMirror" tabIndex={0} {...handlers}>hello world</div>
+    {position && <div className="nb-context-menu" onTouchStartCapture={event => handleTextMenuTouch(event, editor)}>
+      <button onClick={close}>蓝色</button>
+    </div>}
+  </>;
 }
 
 let host: HTMLDivElement;
@@ -134,5 +139,30 @@ it('提供手动策略的内核只在单击后调用 show，双击不调用 show
   act(() => { vi.advanceTimersByTime(350); });
   expect(keyboard.show).toHaveBeenCalledOnce();
   expect(keyboard.hide).not.toHaveBeenCalled();
+  expect(editor.hasAttribute('virtualkeyboardpolicy')).toBe(false);
+});
+
+it('长按换色关闭菜单后保持键盘抑制，直到重新点按正文', () => {
+  editor.setAttribute('inputmode', 'text');
+  touch('touchstart');
+  act(() => { vi.advanceTimersByTime(500); });
+  touch('touchend');
+  act(() => { vi.advanceTimersByTime(300); });
+  const color = host.querySelector('button')!;
+  const point = { identifier: 1, clientX: 12, clientY: 42 };
+  act(() => {
+    color.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    color.dispatchEvent(Object.assign(new Event('touchstart', { bubbles: true }), { touches: [point] }));
+    color.dispatchEvent(Object.assign(new Event('touchend', { bubbles: true, cancelable: true }), {
+      touches: [], changedTouches: [point],
+    }));
+  });
+  expect(host.querySelector('button')).toBeNull();
+  act(() => { vi.advanceTimersByTime(1000); });
+  expect(editor.getAttribute('inputmode')).toBe('none');
+  expect(editor.getAttribute('virtualkeyboardpolicy')).toBe('manual');
+  expect(showEditorKeyboard).not.toHaveBeenCalled();
+  editor.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+  expect(editor.getAttribute('inputmode')).toBe('text');
   expect(editor.hasAttribute('virtualkeyboardpolicy')).toBe(false);
 });
