@@ -6867,6 +6867,35 @@ button.nb-callout-icon:active {
   display: none;
 }
 
+/* 脚本选词的两端手柄分别向外展开，短词也能独立拖动。 */
+.nb-selection-handle {
+  position: fixed;
+  z-index: 10001;
+  width: 36px;
+  height: 36px;
+  transform: translate(-25%, -5px);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: grab;
+}
+.nb-selection-handle[data-side='start'] { transform: translate(-75%, -5px); }
+.nb-selection-handle::before {
+  content: '';
+  position: absolute;
+  top: 5px;
+  left: 9px;
+  width: 16px;
+  height: 16px;
+  background: var(--accent-strong);
+  border-radius: 0 50% 50% 50%;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 20%);
+}
+.nb-selection-handle[data-side='start']::before { left: 11px; border-radius: 50% 0 50% 50%; }
+.nb-selection-handle:hover::before { filter: brightness(1.1); }
+.nb-selection-handle:active::before { scale: 1.12; }
+
 /* 长按弹出的菜单保留足够的触摸高度，滚到边缘时不带动正文。 */
 .nb-touch-text-menu {
   overscroll-behavior: contain;

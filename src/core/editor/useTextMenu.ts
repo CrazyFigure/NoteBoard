@@ -1,3 +1,4 @@
+import { caretAt, attachSelectionHandles } from './touchSelection';
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type TouchEvent } from 'react';
 
 export interface TextMenuPosition {
@@ -24,14 +25,6 @@ function touchPosition(root: HTMLElement, x: number, y: number): TextMenuPositio
   // 长菜单最多占半屏，给选区上下文和后续拖动留出空间。
   const touchHeight = Math.max(80, Math.min(height / 2, (above ? top - 40 : height - bottom - 8) - gap));
   return { x, y: above ? top - gap - touchHeight : bottom + gap, touchHeight };
-}
-
-/** 优先使用标准坐标接口，旧版 WebView 通过 Range 获取同一位置。 */
-function caretAt(x: number, y: number) {
-  const point = document.caretPositionFromPoint?.(x, y);
-  if (point) return { node: point.offsetNode, offset: point.offset };
-  const range = document.caretRangeFromPoint?.(x, y);
-  return range && { node: range.startContainer, offset: range.startOffset };
 }
 
 /** 部分 WebView 拦截原生菜单后不会选词。用实际排版坐标定位，保留已有选区内的长按。 */
@@ -97,6 +90,12 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition,
     let down = true;
     let requested = false;
     let menuAction = false;
+    let draggingHandle = false;
+    let hasHandles = false;
+    let object = false;
+    // 已存在的脚本选区不代表系统刚完成选词，再次长按时也要恢复拖柄。
+    const before = document.getSelection();
+    const previous = before?.rangeCount && !before.isCollapsed ? before.getRangeAt(0).cloneRange() : null;
     let timer = 0;
     const controller = new AbortController();
     const options = { capture: true, signal: controller.signal };
@@ -116,7 +115,7 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition,
     }
 
     function settle() {
-      if (down || !requested) return;
+      if (down || draggingHandle || !requested) return;
       clearTimeout(timer);
       timer = window.setTimeout(() => {
         if (!root.isConnected) return close();
@@ -130,6 +129,7 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition,
     function request() {
       if (!requested) {
         requested = true;
+        object = !!isObject?.(target);
         // 已在输入时先收起键盘。hide 要求手动策略，提前设置 none 会让请求失效。
         root.setAttribute('virtualkeyboardpolicy', 'manual');
         if (document.activeElement === root && original !== 'none') {
@@ -138,8 +138,6 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition,
         }
         // 尚未聚焦时直接禁止唤起，兼容没有 VirtualKeyboard API 的 WebView。
         root.setAttribute('inputmode', 'none');
-        // 原子节点没有可拖选的文字，松手后由富文本内核选中整个对象。
-        if (!isObject?.(target)) anchor = startSelection(root, x, y);
       }
       settle();
     }
@@ -155,7 +153,9 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition,
         if (Math.hypot(x - start.clientX, y - start.clientY) > 10) cancel();
         return;
       }
-      // 长按后直接拖动选区，禁止这次手势滚动页面；普通滑动仍由浏览器处理。
+      // 忽略指尖抖动，实际拖选时才接管手势。原子对象只由编辑器选中。
+      if (object || (!anchor && Math.hypot(x - start.clientX, y - start.clientY) < 6)) return;
+      anchor ??= startSelection(root, start.clientX, start.clientY);
       if (!anchor) return;
       if (e.cancelable) e.preventDefault();
       // 代码高亮重建文字节点后按初始触点重新定位。
@@ -173,14 +173,37 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition,
         lastTap.current = performance.now();
         return cancel();
       }
-      // 防止松手后合成的单击折叠刚选中的范围。
-      if (e.cancelable) e.preventDefault();
+      // 原生长按已有选区时不改写它，保留系统手柄。没有选词或主动拖选时补齐两端。
+      const selection = document.getSelection();
+      const point = caretAt(start.clientX, start.clientY);
+      const range = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0) : null;
+      const unchanged = range && previous && range.startContainer === previous.startContainer &&
+        range.startOffset === previous.startOffset && range.endContainer === previous.endContainer &&
+        range.endOffset === previous.endOffset;
+      const native = !anchor && !unchanged && range && point && root.contains(range.commonAncestorContainer) &&
+        range.isPointInRange(point.node, point.offset);
+      if (!native && e.cancelable) e.preventDefault();
+      if (!object && !native) {
+        if (!anchor || selection?.isCollapsed) startSelection(root, start.clientX, start.clientY);
+        hasHandles = true;
+        attachSelectionHandles(root, controller.signal, (dragging, left, top) => {
+          draggingHandle = dragging;
+          menuAction = false;
+          clearTimeout(timer);
+          setPosition(null);
+          x = left;
+          y = top;
+          if (!dragging) settle();
+        });
+      }
       settle();
     }, { ...options, passive: false, once: true });
     document.addEventListener('touchcancel', close, options);
     // 只监听窗口失焦。捕获元素 blur 会在焦点从工具栏转入正文时提前取消长按。
     window.addEventListener('blur', close, { signal: controller.signal });
     document.addEventListener('pointerdown', (e) => {
+      // 拖动手柄期间沿用这一轮长按的焦点和软键盘策略。
+      if (hasHandles && (e.target as Element).closest('.nb-selection-handle')) return;
       // 菜单内扩选产生的 selectionchange 不应重开菜单或改变位置。
       if ((e.target as Element).closest('.nb-context-menu')) {
         menuAction = true;
@@ -189,7 +212,7 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition,
       close();
     }, options);
     document.addEventListener('selectionchange', () => {
-      if (!requested || down || menuAction) return;
+      if (!requested || down || draggingHandle || menuAction) return;
       const selection = document.getSelection();
       if (!root.contains(selection?.anchorNode ?? null)) return close();
       setPosition(null);
