@@ -3,8 +3,8 @@
 
 import { afterAll, describe, expect, it } from 'vitest';
 import { Editor } from '@tiptap/core';
-import { EditorState } from '@tiptap/pm/state';
-import type { Decoration } from '@tiptap/pm/view';
+import { EditorState, TextSelection } from '@tiptap/pm/state';
+import { EditorView, type Decoration } from '@tiptap/pm/view';
 import { buildExtensions } from '../../src/features/editor-md/extensions';
 import { parseMarkdown, serializeMarkdown } from '../../src/features/editor-md/serialize';
 import { INLINE_EMOJIS, createInlineEmojiPlugin, inlineEmojiKey, insertInlineEmoji } from '../../src/features/editor-md/inlineEmoji';
@@ -65,6 +65,24 @@ describe('正文表情：Markdown 逐字往返', () => {
 });
 
 describe('正文表情：可视化装饰', () => {
+  it('表情后组字时在透明装饰外建立输入位置，普通正文不额外插入占位', () => {
+    load('文字❌');
+    const view = new EditorView(document.body, { state });
+    try {
+      // 在普通段首和表情末尾分别触发浏览器的组字事件。
+      view.dom.dispatchEvent(new CompositionEvent('compositionstart'));
+      expect(view.dom.querySelector('[mark-placeholder]')).toBeNull();
+      view.dom.dispatchEvent(new CompositionEvent('compositionend'));
+      view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)));
+      view.dom.dispatchEvent(new CompositionEvent('compositionstart'));
+      const emoji = view.dom.querySelector('.nb-inline-emoji');
+      expect(emoji?.nextElementSibling?.hasAttribute('mark-placeholder')).toBe(true);
+      expect(view.state.doc.textContent).toBe('文字❌');
+    } finally {
+      view.destroy();
+    }
+  });
+
   it('表情库内的字符显示为对应 SVG，带不带变体选择符都识别', () => {
     load('庆祝 🎉 爱心 ❤️ 和 ❤ 结束');
     expect(emojiDecorations()).toEqual([

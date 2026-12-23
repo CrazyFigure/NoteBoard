@@ -93,6 +93,18 @@ export function createInlineEmojiPlugin(): Plugin<DecorationSet> {
     },
     props: {
       decorations: (state) => inlineEmojiKey.getState(state),
+      handleDOMEvents: {
+        // 浏览器可能把拼音追加到透明的表情装饰内，导致背景图随组字宽度移动。
+        // 显式保留光标格式（含空格式），让 ProseMirror 在装饰外建立独立的组字位置。
+        compositionstart(view) {
+          const { state } = view;
+          const { empty, $from } = state.selection;
+          if (empty && !state.storedMarks && inlineEmojiKey.getState(state)?.find($from.pos, $from.pos).length) {
+            view.dispatch(state.tr.setStoredMarks($from.marks()));
+          }
+          return false;
+        },
+      },
     },
   });
 }

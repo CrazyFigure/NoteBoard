@@ -42,6 +42,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { Tooltip } from '../Tooltip';
+import { FileNameLabel } from '../FileNameLabel';
 import { useViewportClamp } from '../useViewportClamp';
 import { on, off } from '../../core/emitter';
 import { useLayoutStore } from '../../stores/layoutStore';
@@ -328,18 +329,7 @@ function TabItem({ tab, isActive, onActivate, onClose, nativeDragging, arriving 
           {getTabIcon(tab)}
 
           {/* 文件名（自适应占满中间区域，超出以省略号展示） */}
-          <span
-            style={{
-              flex: 1,
-              minWidth: 0,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-              fontStyle: tab.isPreview ? 'italic' : 'normal',
-            }}
-          >
-            {tab.displayName}
-          </span>
+          <FileNameLabel name={tab.displayName} style={{ flex: 1, fontStyle: tab.isPreview ? 'italic' : 'normal' }} />
 
           {/* 关闭按钮（固定靠在 Tab 最右侧） */}
           <button

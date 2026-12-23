@@ -19,6 +19,7 @@ import {
   Archive,
 } from 'lucide-react';
 import { Tooltip } from '../../components/Tooltip';
+import { FileNameLabel } from '../../components/FileNameLabel';
 import type { FileTreeNode } from '../../core/ipc/types';
 import { useExplorerStore } from './explorerStore';
 import { useTreeData, PAGE_SIZE, OVERFLOW_PREFIX } from './useTreeData';
@@ -602,14 +603,7 @@ const TreeNodeImpl = memo(function TreeNodeImpl({
               }}
             />
           ) : (
-            <span
-              style={{
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-              }}
-            >
-              {node.name}
-            </span>
+            <FileNameLabel name={node.name} isDir={node.isDir} />
           )}
 
           {/* 已共享标记（说明在整行 Tooltip 中） */}
