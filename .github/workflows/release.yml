@@ -2,6 +2,9 @@ name: Release
 
 on:
   push:
+    # 不同标签不能互读缓存。工作流更新时在默认分支预热，标签推送不受 paths 限制。
+    branches: [main]
+    paths: ['.github/workflows/release.yml']
     tags:
       - 'v*'
   workflow_dispatch:
@@ -17,6 +20,10 @@ on:
 
 permissions:
   contents: write
+
+# 只有分支推送用于预热，手动运行保留原有打包行为。
+env:
+  WARM_CACHE_ONLY: ${{ github.event_name == 'push' && github.ref_type == 'branch' }}
 
 jobs:
   build-windows:
@@ -46,10 +53,19 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
+      # 按编译目标隔离依赖，只向默认分支写入，避免每个标签重复占用缓存。
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: windows-x64
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Generate release notes
+        if: env.WARM_CACHE_ONLY != 'true'
         id: release_notes
         shell: pwsh
         run: |
@@ -146,8 +162,14 @@ jobs:
           }
           if ($LASTEXITCODE -ne 0) { throw '创建 Release 失败' }
 
+      # main 只编译以填充依赖缓存，禁止 tauri-action 为分支创建 Release。
+      - name: Warm Windows dependencies
+        if: env.WARM_CACHE_ONLY == 'true'
+        run: pnpm tauri build --no-bundle
+
       # 使用 tauri-action 构建 Windows NSIS 安装包并发布到 Release
       - name: Build and publish Tauri release
+        if: env.WARM_CACHE_ONLY != 'true'
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -164,6 +186,7 @@ jobs:
 
       # 免安装版复用同一 EXE；程序按旁边是否存在 NSIS uninstall.exe 区分，数据独立写入 EXE 同目录 data/NoteBoard。
       - name: Collect portable EXE
+        if: env.WARM_CACHE_ONLY != 'true'
         id: portable
         shell: pwsh
         run: |
@@ -177,6 +200,7 @@ jobs:
 
       # 手动触发时也能从 Actions 页面下载
       - name: Upload portable artifact
+        if: env.WARM_CACHE_ONLY != 'true'
         uses: actions/upload-artifact@v6
         with:
           name: windows-portable
@@ -220,7 +244,7 @@ jobs:
   # Windows 与安卓安装包上传后同步到腾讯云 CNB 镜像；macOS / Linux 包由各自工作流上传后再补同步。
   sync-cnb:
     name: Sync release to CNB
-    needs: [build-windows, build-android]
+    needs: [build-windows, publish-android]
     if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.build-windows.result == 'success' }}
     permissions:
       contents: read
@@ -303,13 +327,12 @@ jobs:
           }
           "WinGet $version 已提交，审核合并后进入官方软件源。" | Out-File $env:GITHUB_STEP_SUMMARY -Append
 
-  # 安卓 APK（arm64）：Release 由 Windows 任务创建，完成后上传 APK 附件到同一 Release
+  # 安卓和 Windows 独立编译，只有发布附件时才需要等待 Windows。
   build-android:
     name: Build Android APK
     runs-on: ubuntu-latest
-    needs: build-windows
-    # Windows 任务成功（正常发布）或被跳过（仅构建安卓）时执行
-    if: ${{ !cancelled() && (needs.build-windows.result == 'success' || needs.build-windows.result == 'skipped') }}
+    permissions:
+      contents: read
 
     env:
       NDK_VERSION: 27.0.12077973
@@ -349,6 +372,11 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      # 复用 Gradle 发行包和依赖，标签构建只读默认分支缓存。
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
       # 只安装实际需要的包：默认的 "tools" 包已从 SDK 仓库移除，按默认值安装会失败
       # NDK 单独安装（见下一步），以便下载中断时重试
       - name: Setup Android SDK
@@ -386,6 +414,7 @@ jobs:
         with:
           workspaces: src-tauri -> target
           key: android-aarch64
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
@@ -400,6 +429,7 @@ jobs:
 
       # 配置了签名 Secrets 时使用正式签名；否则 release 退化为 debug 签名（仍可安装，但升级需卸载重装）
       - name: Configure signing
+        if: env.WARM_CACHE_ONLY != 'true'
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -453,6 +483,7 @@ jobs:
         run: pnpm tauri android build --apk --target aarch64
 
       - name: Collect APK
+        if: env.WARM_CACHE_ONLY != 'true'
         id: apk
         run: |
           VERSION=$(node -p "require('./package.json').version")
@@ -468,16 +499,30 @@ jobs:
 
       # 手动触发时也能从 Actions 页面下载
       - name: Upload artifact
+        if: env.WARM_CACHE_ONLY != 'true'
         uses: actions/upload-artifact@v6
         with:
           name: android-apk
+          # APK 已压缩，直接传输。
+          compression-level: 0
           path: ${{ steps.apk.outputs.path }}
           if-no-files-found: error
 
-      # 标签发布：上传到 Windows 任务创建的同一 Release
+  # 复用本次运行的 APK。正常发布要求 Windows 成功，补发时允许跳过 Windows。
+  publish-android:
+    name: Publish Android APK
+    needs: [build-windows, build-android]
+    if: >-
+      !cancelled() && !inputs.android_only && needs.build-android.result == 'success' &&
+      (inputs.repair_tag != '' || (startsWith(github.ref, 'refs/tags/v') && needs.build-windows.result == 'success'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: android-apk
       - name: Upload to release
-        if: inputs.repair_tag != '' || startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ inputs.repair_tag || github.ref_name }}
-        run: gh release upload "$RELEASE_TAG" "${{ steps.apk.outputs.path }}" --clobber
+        run: gh release upload "$RELEASE_TAG" NoteBoard_*_android_arm64.apk --clobber

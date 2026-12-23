@@ -2,11 +2,18 @@ name: macOS and Linux packages
 
 on:
   push:
+    # 不同标签不能互读缓存。工作流更新时在默认分支预热，标签推送不受 paths 限制。
+    branches: [main]
+    paths: ['.github/workflows/desktop-unix.yml']
     tags: ['v*']
   workflow_dispatch:
 
 permissions:
   contents: write
+
+# 只有分支推送用于预热，手动运行保留原有打包行为。
+env:
+  WARM_CACHE_ONLY: ${{ github.event_name == 'push' && github.ref_type == 'branch' }}
 
 jobs:
   package:
@@ -39,6 +46,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
+      # 按编译目标隔离依赖，只向默认分支写入，避免每个标签重复占用缓存。
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: ${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
       # Ubuntu 22.04 是 WebKitGTK 4.1 的较低支持基线；AppImage 在此环境产出。
       - name: Linux build dependencies
         if: runner.os == 'Linux'
@@ -47,7 +62,7 @@ jobs:
       # Tauri 打 AppImage 时才从 GitHub 下载 linuxdeploy 等工具，偶发 504 且不重试（0.8.0 曾因此失败）；
       # 预先下载到其缓存目录 ~/.cache/tauri，已存在时打包直接复用。先写临时文件再改名，避免残缺文件被当作已下载
       - name: Prefetch AppImage tools
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && env.WARM_CACHE_ONLY != 'true'
         run: |
           TOOLS="${HOME}/.cache/tauri"
           mkdir -p "${TOOLS}"
@@ -70,7 +85,13 @@ jobs:
           NO_STRIP: 'true'
           # macOS 运行器上 Node 默认堆上限约 2 GB，前端打包已接近上限，放宽以免偶发内存溢出
           NODE_OPTIONS: --max-old-space-size=6144
-        run: pnpm tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+        # 预热只需编译，跳过耗时的 DMG 和 AppImage 封装。
+        run: |
+          if [[ "$WARM_CACHE_ONLY" == "true" ]]; then
+            pnpm tauri build --target ${{ matrix.target }} --no-bundle
+          else
+            pnpm tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+          fi
       - name: Sign Unix update packages
         if: startsWith(github.ref, 'refs/tags/v')
         env:
@@ -97,7 +118,9 @@ jobs:
             node scripts/sign-update-asset.mjs "$BUNDLE_DIR/appimage/NoteBoard_${version}_amd64.AppImage"
             node scripts/sign-update-asset.mjs "$BUNDLE_DIR/deb/NoteBoard_${version}_amd64.deb"
           fi
+      # 默认分支预热不保留安装包。
       - uses: actions/upload-artifact@v6
+        if: env.WARM_CACHE_ONLY != 'true'
         with:
           name: NoteBoard-${{ matrix.target }}
           path: |
