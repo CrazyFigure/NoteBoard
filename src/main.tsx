@@ -31,6 +31,8 @@ applyCachedTypography();
 
 // 记录指针类型，供 hover 菜单区分触屏补发的兼容鼠标事件
 installInputModalityTracking();
+// 平板宽屏也会使用桌面布局，按触摸事件而非窗口宽度保护输入法。
+installMobileFocusGuard(IS_MOBILE_UI);
 
 // 数字输入框：滚轮经过时失焦，避免滚动页面时误改数值（上下微调按钮由全局样式隐藏）
 installNumberInputWheelGuard();
@@ -45,8 +47,6 @@ installTextareaMultiClickFix();
 if (IS_MOBILE_UI) {
   document.documentElement.dataset.platform = 'mobile';
   if (HIDE_SHORTCUTS) document.documentElement.dataset.hideShortcuts = 'true';
-  // 拦截非用户意图的程序化聚焦，避免打开文档 / 选中单元格时自动弹出软键盘
-  installMobileFocusGuard();
   const viewport = document.querySelector('meta[name="viewport"]');
   viewport?.setAttribute(
     'content',

@@ -1,4 +1,8 @@
-import { IS_MOBILE_UI, TARGET_PLATFORM } from '../platform';
+import {
+  DOUBLE_TAP_MS, DOUBLE_TAP_RADIUS, HOLD_MS, TOUCH_SLOP,
+  finishKeyboardGesture, isKeyboardProtected, keyboardVisible, protectMenuKeyboard, releaseMenuKeyboard, touchKeyboard,
+} from './touchKeyboard';
+import { TARGET_PLATFORM } from '../platform';
 import { showEditorKeyboard } from '../ipc/commands';
 import { caretAt, attachSelectionHandles } from './touchSelection';
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type TouchEvent } from 'react';
@@ -11,39 +15,6 @@ export interface TextMenuPosition {
 
 // 手指松开后给原生选区手柄及编辑器同步选区留出时间，连续拖动会重新计时。
 const SETTLE_MS = 240;
-const HOLD_MS = 350;
-// 单击立即定位光标，等第二次点按的窗口结束后才唤起软键盘。
-const DOUBLE_TAP_MS = 250;
-const DOUBLE_TAP_RADIUS = 32;
-// 正文与菜单统一按 CSS 像素区分指尖抖动和滚动手势。
-const TOUCH_SLOP = 10;
-
-interface TouchKeyboard {
-  show?: () => void;
-  hide?: () => void;
-  boundingRect?: DOMRect;
-}
-
-/** 键盘已打开时保留当前输入状态，Android 宿主会独立上报输入法可见性。 */
-function keyboardVisible(keyboard?: TouchKeyboard) {
-  return document.documentElement.hasAttribute('data-nb-ime') || (keyboard?.boundingRect?.height ?? 0) > 0;
-}
-
-// 格式命令可能在菜单卸载后的动画帧才重新聚焦正文。按编辑器保存恢复动作，
-// 连续换色、加粗等操作共用首次点按前的状态，直到用户主动返回正文。
-const menuKeyboard = new WeakMap<HTMLElement, () => void>();
-
-export function releaseMenuKeyboard(root: HTMLElement) {
-  const restore = menuKeyboard.get(root);
-  if (!restore) return;
-  menuKeyboard.delete(root);
-  root.removeEventListener('pointerdown', resumeEditing, true);
-  restore();
-}
-
-function resumeEditing(event: Event) {
-  releaseMenuKeyboard(event.currentTarget as HTMLElement);
-}
 
 /**
  * 菜单点按只执行按钮动作。Android WebView 在触摸结束后还会合成一次鼠标点按，
@@ -59,21 +30,9 @@ export function handleTextMenuTouch(event: TouchEvent<HTMLElement>, root: HTMLEl
   const scrollTop = menu.scrollTop;
   const controller = new AbortController();
   const options = { signal: controller.signal, capture: true };
-  // 只有有效点按才延续保护。滚动、取消和已经打开的键盘保持原状。
-  const keyboard = (navigator as Navigator & { virtualKeyboard?: TouchKeyboard }).virtualKeyboard;
-  // 长按已请求收起键盘，即使宿主的可见状态还没更新也应接续这次保护。
-  const longPress = root.getAttribute('inputmode') === 'none' && root.getAttribute('virtualkeyboardpolicy') === 'manual';
-  const protect = !menuKeyboard.has(root) && (longPress || !keyboardVisible(keyboard));
+  // 单独触发的选区菜单也要保护未聚焦的编辑器。
   let activated = false;
-  if (protect) {
-    const attr = 'virtualKeyboardPolicy' in root ? 'virtualkeyboardpolicy' : 'inputmode';
-    const original = root.getAttribute(attr);
-    root.setAttribute(attr, attr === 'inputmode' ? 'none' : 'manual');
-    menuKeyboard.set(root, () => {
-      if (original === null) root.removeAttribute(attr);
-      else root.setAttribute(attr, original);
-    });
-    root.addEventListener('pointerdown', resumeEditing, true);
+  if (protectMenuKeyboard(root)) {
     controller.signal.addEventListener('abort', () => {
       if (!activated) releaseMenuKeyboard(root);
     }, { once: true });
@@ -172,12 +131,12 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition,
     close();
     const editable = target.closest<HTMLElement>('.ProseMirror, .cm-content');
     if (!enabled || !editable || event.touches.length !== 1 ||
-        target.closest('input,textarea,select,button') ||
+        target.closest('input,textarea,select,button,[role="button"]') ||
         (target.closest('[contenteditable="false"]') && !isObject?.(target))) return;
 
     const root = editable;
     // 部分 WebView 仅派发 touchstart，要先还原策略再识别单击和双击。
-    releaseMenuKeyboard(root);
+    if (!target.closest('[contenteditable="false"]')) releaseMenuKeyboard(root);
     // 保存固定的节点和偏移，避免编辑器重绘选区时实时 Range 被挪到行首。
     let anchor: ReturnType<typeof caretAt> | undefined;
     const start = event.touches[0];
@@ -197,11 +156,11 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition,
     const options = { capture: true, signal: controller.signal };
     const original = root.getAttribute('inputmode');
     const policy = root.getAttribute('virtualkeyboardpolicy');
-    const keyboard = (navigator as Navigator & { virtualKeyboard?: TouchKeyboard }).virtualKeyboard;
+    const keyboard = touchKeyboard();
     const android = TARGET_PLATFORM === 'android';
     const visible = keyboardVisible(keyboard);
     const manual = !!keyboard?.show && 'virtualKeyboardPolicy' in root;
-    const defer = IS_MOBILE_UI && (manual || android) && !visible && original !== 'none' &&
+    const defer = (manual || android) && !visible && original !== 'none' &&
       policy !== 'manual' && root.isContentEditable && !target.closest('[contenteditable="false"]');
     const prior = tapPoint.current;
     const doubleTap = prior?.root === root && performance.now() - lastTap.current <= DOUBLE_TAP_MS &&
@@ -224,8 +183,7 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition,
           if (policy === null) root.removeAttribute('virtualkeyboardpolicy');
           else root.setAttribute('virtualkeyboardpolicy', policy);
         };
-        if (menuKeyboard.has(root)) menuKeyboard.set(root, restore);
-        else restore();
+        finishKeyboardGesture(root, restore);
       }
       gesture.current = null;
     }
@@ -292,7 +250,7 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition,
         // 手指离开后才会发生合成 click，双击期间继续保持策略，不能在 touchend 就还原。
         clearTimeout(timer);
         timer = window.setTimeout(() => {
-          const show = !doubleTap && root.isConnected && document.activeElement === root &&
+          const show = !doubleTap && !isKeyboardProtected(root) && root.isConnected && document.activeElement === root &&
             document.getSelection()?.isCollapsed;
           if (show && manual) keyboard?.show?.();
           cancel();

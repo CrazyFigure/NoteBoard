@@ -1,6 +1,7 @@
 import type { Editor } from '@tiptap/core';
 import { useEffect } from 'react';
-import { releaseMenuKeyboard, useTextMenu } from '../../core/editor/useTextMenu';
+import { releaseMenuKeyboard } from '../../core/editor/touchKeyboard';
+import { useTextMenu } from '../../core/editor/useTextMenu';
 
 // 只认编辑器实际渲染的原子节点。图片和画布由各自的交互层接管。
 function objectPosition(editor: Editor, target: Element) {
