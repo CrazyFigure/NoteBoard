@@ -156,11 +156,11 @@ function findFavoriteByPath(nodes: FavoriteNode[], path: string): FavoriteNode |
   return null;
 }
 
-/** 删除是否会移入同步回收站（已开启同步与回收站，且位于同步文件夹内） */
+/** 删除是否会移入同步回收站（以确认时的目录和回收站开关为准） */
 function deletesIntoSyncTrash(path: string): boolean {
   const config = useSyncStore.getState().config;
   const trash = syncTrashPath(config);
-  if (!config?.sync.enabled || !config.sync.trashEnabled || !trash) return false;
+  if (!config?.sync.trashEnabled || !trash) return false;
   const root = config.sync.rootDir;
   return isSubPath(root, path) && pathKey(root) !== pathKey(path) && !isSubPath(trash, path);
 }
@@ -256,6 +256,11 @@ function FilesSection({ onEntryMenu }: { onEntryMenu: (node: FileTreeNode) => vo
   const syncTrash = useSyncStore((s) => syncTrashPath(s.config));
   const syncRoot = useSyncStore((s) => s.config?.sync.rootDir?.trim() || null);
 
+  // 首次删除前磁盘上还没有 .nb-trash，也要在同步根目录提供入口。
+  const trashEnabled = useSyncStore((s) => s.config?.sync.trashEnabled);
+  const showTrash = syncTrash && syncRoot && pathKey(currentFolder) === pathKey(syncRoot) &&
+    (trashEnabled || entries.some(node => node.isDir && pathKey(node.path) === pathKey(syncTrash)));
+
   // 切换到手机存储：未授权时先引导开启"所有文件访问权限"
   const chooseDevice = async () => {
     if (!platform) return;
@@ -276,51 +281,51 @@ function FilesSection({ onEntryMenu }: { onEntryMenu: (node: FileTreeNode) => vo
   return (
     <>
       <div className="nb-m-location" data-no-swipe="">
-        <button
+        <button aria-label="我的笔记"
           type="button"
           className={`nb-m-chip${location === 'workspace' ? ' is-active' : ''}`}
           onClick={() => void switchLocation('workspace')}
         >
-          <NotebookPen size={15} /> 我的笔记
+          <NotebookPen size={18} /><span><span>我的</span>笔记</span>
         </button>
         {platform?.isMobile && (
-          <button
+          <button aria-label="手机存储"
             type="button"
             className={`nb-m-chip${location === 'device' ? ' is-active' : ''}`}
             onClick={() => void chooseDevice()}
           >
-            <HardDrive size={15} /> 手机存储
+            <HardDrive size={18} /><span><span>手机</span>存储</span>
             {!platform.allFilesAccess && <ShieldAlert size={14} className="nb-m-chip-warn" />}
           </button>
         )}
         {/* 网页多用户：他人共享给自己的文件 */}
         {IS_WEB && isMultiUser() && (
-          <button
+          <button aria-label="共享给我"
             type="button"
             className={`nb-m-chip${location === 'shared' ? ' is-active' : ''}`}
             onClick={() => void switchLocation('shared')}
           >
-            <Users size={15} /> 共享给我
+            <Users size={18} /><span>共享<span>给我</span></span>
           </button>
         )}
         {/* 最近打开入口：位于同步文件夹芯片之前 */}
-        <button
+        <button aria-label="最近打开"
           type="button"
           className="nb-m-chip"
           onClick={() => useRecentFilesStore.getState().openRecentModal()}
         >
-          <Clock size={15} /> 最近打开
+          <Clock size={18} /><span>最近<span>打开</span></span>
         </button>
         {/* 设置了多端同步文件夹时提供直达入口 */}
         {syncRoot && (
-          <button type="button" className="nb-m-chip" onClick={() => void openSyncFolderOnMobile()}>
-            <FolderSync size={15} /> 同步文件夹
+          <button aria-label="同步文件夹" type="button" className="nb-m-chip" onClick={() => void openSyncFolderOnMobile()}>
+            <FolderSync size={18} /><span>同步<span>文件夹</span></span>
           </button>
         )}
-        <IconButton icon={<Import size={17} />} label="导入文件" onClick={() => void importFiles()} />
-        <IconButton icon={<RefreshCw size={17} />} label="刷新" onClick={() => void refreshCurrentFolder()} className="nb-m-location-refresh" />
+        <IconButton icon={<><Import size={18} /><span>导入</span></>} label="导入文件" onClick={() => void importFiles()} />
+        <IconButton icon={<><RefreshCw size={18} /><span>刷新</span></>} label="刷新" onClick={() => void refreshCurrentFolder()} />
         {currentFolder && !needsPermission && !listError && canTransferFolder(currentFolder) &&
-          <IconButton icon={<Archive size={17} />} label="文件夹导入与导出"
+          <IconButton icon={<><Archive size={18} /><span>导出</span></>} label="文件夹导入与导出"
             onClick={() => showFolderTransfer(currentFolder, currentFolder, refreshCurrentFolder)} />}
       </div>
       <Breadcrumb />
@@ -341,7 +346,7 @@ function FilesSection({ onEntryMenu }: { onEntryMenu: (node: FileTreeNode) => vo
               重试
             </button>
           </div>
-        ) : entries.length === 0 && !loading ? (
+        ) : entries.length === 0 && !showTrash && !loading ? (
           location === 'shared' ? (
             <div className="nb-m-empty">
               <Users size={36} />
@@ -357,25 +362,8 @@ function FilesSection({ onEntryMenu }: { onEntryMenu: (node: FileTreeNode) => vo
           )
         ) : (
           entries.map((node) =>
-            // 同步文件夹根下的回收站：显示为「回收站」，点开管理已删除文件（其中文件不能直接打开）
-            syncTrash && node.isDir && pathKey(node.path) === pathKey(syncTrash) ? (
-              <div
-                key={node.path}
-                className="nb-m-row"
-                role="button"
-                tabIndex={0}
-                onClick={() => useSyncStore.getState().setTrashOpen(true)}
-              >
-                <span className="nb-m-row-icon">
-                  <Trash2 size={22} />
-                </span>
-                <span className="nb-m-row-text">
-                  <span className="nb-m-row-title">回收站</span>
-                  <span className="nb-m-row-meta">查看、恢复或彻底删除已删除的文件</span>
-                </span>
-                <ChevronRight size={18} className="nb-m-row-chevron" />
-              </div>
-            ) : (
+            // 真实回收站目录由下方统一的管理入口代替。
+            syncTrash && node.isDir && pathKey(node.path) === pathKey(syncTrash) ? null : (
               <FileRow
                 key={node.path}
                 node={node}
@@ -385,6 +373,13 @@ function FilesSection({ onEntryMenu }: { onEntryMenu: (node: FileTreeNode) => vo
               />
             ),
           )
+        )}
+        {showTrash && !needsPermission && !listError && !loading && (
+          <button type="button" className="nb-m-row nb-m-trash-entry" onClick={() => useSyncStore.getState().setTrashOpen(true)}>
+            <span className="nb-m-row-icon"><Trash2 size={20} /></span>
+            <span className="nb-m-row-text"><span className="nb-m-row-title">回收站</span></span>
+            <ChevronRight size={18} className="nb-m-row-chevron" />
+          </button>
         )}
       </div>
     </>
@@ -576,7 +571,8 @@ export function MobileHome() {
   const syncRoot = useSyncStore((s) => s.config?.sync.rootDir?.trim() || null);
   const [menuNode, setMenuNode] = useState<FileTreeNode | null>(null);
   const [renameNode, setRenameNode] = useState<FileTreeNode | null>(null);
-  const [deleteNode, setDeleteNode] = useState<FileTreeNode | null>(null);
+  // 固定确认时展示的删除方式，避免配置异步更新改变操作含义。
+  const [deleteNode, setDeleteNode] = useState<(FileTreeNode & { recycle: boolean }) | null>(null);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
 
   const renderCreateCard = (id: CreateFormatId) => {
@@ -634,7 +630,7 @@ export function MobileHome() {
             },
       );
     }
-    actions.push({ key: 'delete', label: '删除', icon: <Trash2 size={18} />, danger: true, onSelect: () => setDeleteNode(menuNode) });
+    actions.push({ key: 'delete', label: '删除', icon: <Trash2 size={18} />, danger: true, onSelect: () => setDeleteNode({ ...menuNode, recycle: deletesIntoSyncTrash(menuNode.path) }) });
     return actions;
   }, [menuNode, favoriteRoots, openAddModal, removeFavorite]);
 
@@ -813,15 +809,15 @@ export function MobileHome() {
         open={deleteNode !== null}
         title={deleteNode?.isDir ? '删除文件夹' : '删除文件'}
         message={
-          deleteNode && deletesIntoSyncTrash(deleteNode.path)
-            ? `「${basenameOf(deleteNode.path)}」${deleteNode.isDir ? '及其中的全部内容' : ''}将移入回收站，可在回收站中恢复，其他设备也会同步移入回收站。`
-            : `「${deleteNode ? basenameOf(deleteNode.path) : ''}」${deleteNode?.isDir ? '及其中的全部内容' : ''}将被永久删除，无法恢复。`
+          deleteNode?.recycle
+            ? `「${basenameOf(deleteNode.path)}」${deleteNode.isDir ? '及其中的全部内容' : ''}将移入回收站，可在同步文件夹底部恢复。`
+            : `「${deleteNode ? basenameOf(deleteNode.path) : ''}」${deleteNode?.isDir ? '及其中的全部内容' : ''}将被永久删除，无法恢复。仅同步文件夹内的内容可在启用回收站后恢复。`
         }
-        confirmLabel="删除"
+        confirmLabel={deleteNode?.recycle ? '移入回收站' : '永久删除'}
         danger
         onClose={() => setDeleteNode(null)}
         onConfirm={() => {
-          if (deleteNode) void deleteEntry(deleteNode);
+          if (deleteNode) void deleteEntry(deleteNode, deleteNode.recycle);
         }}
       />
     </div>

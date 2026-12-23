@@ -358,58 +358,64 @@ html[data-platform='mobile'] body {
 
 /* ── 存储位置与面包屑 ── */
 
+/* 所有文件操作平分可用宽度，手机上图标与短标签纵排，无固定覆盖层。 */
 .nb-m-location {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 8px 2px 12px;
-  /* 位置标签较多（我的笔记 / 手机存储 / 同步文件夹）时整行横向滚动，标签文字不折行 */
-  overflow-x: auto;
-  scrollbar-width: none;
+  flex: none;
+  gap: 2px;
+  padding: 4px 6px;
+  container-type: inline-size;
 }
 
-.nb-m-location::-webkit-scrollbar {
-  display: none;
-}
-
-.nb-m-location-refresh {
-  margin-left: auto;
-  flex-shrink: 0;
-  /* 横向滚动时刷新按钮固定在右侧可见 */
-  position: sticky;
-  right: 0;
-  background: var(--editor-bg);
-}
-
-.nb-m-chip {
+.nb-m-location > button {
+  position: relative;
   display: inline-flex;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 50px;
+  flex-direction: column;
   align-items: center;
-  gap: 6px;
-  min-height: 34px;
-  padding: 0 12px;
-  border: 1px solid var(--editor-border);
-  border-radius: 999px;
+  justify-content: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
   background: transparent;
   color: var(--editor-text-secondary, var(--editor-text));
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 1.2;
   white-space: nowrap;
-  flex-shrink: 0;
-  transition: background var(--transition-fast), border-color var(--transition-fast), transform var(--transition-fast);
+  transition: background var(--transition-fast), transform var(--transition-fast);
 }
 
-.nb-m-chip.is-active {
-  border-color: color-mix(in srgb, var(--accent-strong) 45%, transparent);
-  background: color-mix(in srgb, var(--accent-strong) 10%, transparent);
+.nb-m-location > button:hover,
+.nb-m-trash-entry:hover { background: var(--toolbar-hover); }
+.nb-m-location > button:active { transform: scale(0.95); background: var(--toolbar-active); }
+.nb-m-location .is-active {
+  background: color-mix(in srgb, var(--accent-strong) 12%, transparent);
   color: var(--accent-strong);
-  font-weight: 500;
+  font-weight: 600;
 }
-
-.nb-m-chip:active {
-  transform: scale(0.96);
-}
-
 .nb-m-chip-warn {
+  position: absolute;
+  top: 2px;
+  right: 1px;
   color: var(--warning-500, #f59e0b);
+}
+.nb-m-chip > span > span { display: none; }
+@container (min-width: 530px) {
+  .nb-m-chip > span > span { display: inline; }
+  .nb-m-location > button { font-size: 13px; }
+}
+@container (min-width: 740px) {
+  .nb-m-location > button { flex-direction: row; height: 44px; gap: 6px; }
+}
+.nb-m-trash-entry {
+  width: 100%;
+  background: transparent;
+  border: 0;
+  color: var(--editor-text-secondary, var(--editor-text));
+  text-align: left;
 }
 
 .nb-m-breadcrumb {
@@ -1579,17 +1585,76 @@ html[data-platform='mobile'] body {
 [data-hide-shortcuts] :is(.nb-prompt-hint, .nb-wikilink-menu-hint, .nb-settings-nav) {
   display: none !important;
 }
+/* 手机将分类与搜索并排，给横屏内容区域留出高度。 */
+[data-hide-shortcuts] .nb-settings-sidebar {
+  flex-direction: row !important;
+  align-items: center;
+  padding: 8px 12px;
+  gap: 10px;
+}
+[data-hide-shortcuts] .nb-settings-search {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+[data-hide-shortcuts] .nb-settings-search input {
+  min-width: 0;
+  min-height: 44px;
+  border-radius: 12px;
+}
+/* 分类入口和底部面板使用同一主题强调色，横屏增加列数减少滚动。 */
 .nb-m-settings-sections {
-  margin: 0 12px 8px;
-  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  order: -1;
+  min-width: 130px;
+  min-height: 44px;
   padding: 0 10px;
   color: var(--editor-text);
+  font-size: 14px;
+  font-weight: 600;
   background: var(--editor-bg);
   border: 1px solid var(--editor-border);
-  border-radius: 8px;
+  border-radius: 12px;
 }
-.nb-m-settings-sections:hover { border-color: var(--editor-accent); }
-.nb-m-settings-sections:active { background: var(--toolbar-active); }
+.nb-m-settings-sections svg:first-child { color: var(--accent-strong); }
+.nb-m-settings-sections svg:last-child { margin-left: auto; opacity: .65; }
+.nb-m-section-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 6px 16px 16px;
+}
+@media (orientation: landscape) and (min-width: 540px) {
+  .nb-m-section-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+.nb-m-section-grid button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 78px;
+  padding: 8px 2px;
+  border: 1px solid var(--editor-border);
+  border-radius: 15px;
+  color: var(--editor-text);
+  background: var(--editor-bg);
+  font-size: 13px;
+  transition: background var(--transition-fast), transform var(--transition-fast);
+}
+.nb-m-section-grid button svg { color: var(--accent-strong); }
+.nb-m-section-grid button svg:last-child:not(:first-child) { position: absolute; top: 8px; right: 8px; }
+.nb-m-section-grid button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent-strong) 12%, var(--editor-bg));
+  border-color: var(--accent-strong);
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+.nb-m-settings-sections:hover, .nb-m-section-grid button:hover { border-color: var(--accent-strong); background: var(--toolbar-hover); }
+.nb-m-settings-sections:active, .nb-m-section-grid button:active { background: var(--toolbar-active); transform: scale(.97); }
 .nb-m-file-name { display: flex; min-width: 0; }
 .nb-m-file-name > span { overflow: hidden; text-overflow: ellipsis; }
 .nb-m-sheet-title {
@@ -1656,8 +1721,6 @@ html[data-platform='mobile'] body {
 [data-platform='mobile'] .nb-context-menu > button { min-height: 40px; }
 [data-platform='mobile'] .nb-code-block-header button { min-height: 36px; min-width: 36px; }
 [data-platform='mobile'] .nb-code-block-header { min-height: 38px; }
-[data-platform='mobile'] .nb-m-location { gap: 4px; }
-[data-platform='mobile'] .nb-m-chip { padding-inline: 8px; min-height: 38px; }
 [data-platform='mobile'] .nb-outline-main { flex-wrap: wrap; }
 [data-platform='mobile'] .nb-outline-main .nb-outliner-actions {
   flex-basis: 100%;

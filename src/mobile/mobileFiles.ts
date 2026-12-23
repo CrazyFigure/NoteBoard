@@ -189,10 +189,10 @@ export async function renameEntry(node: FileTreeNode, newName: string): Promise<
   }
 }
 
-/** 删除文件/文件夹（移动端为永久删除，调用方须先确认） */
-export async function deleteEntry(node: FileTreeNode): Promise<boolean> {
+/** 按确认框承诺执行删除，要求回收时禁止降级为永久删除 */
+export async function deleteEntry(node: FileTreeNode, requireSyncTrash: boolean): Promise<boolean> {
   try {
-    await ipc.moveToTrash(node.path);
+    await ipc.moveToTrash(node.path, requireSyncTrash);
     if (node.isDir) {
       // 目录下已打开的文档逐个标记为已删除（保留未保存内容，允许另存）
       for (const tab of useWindowStore.getState().tabs) {

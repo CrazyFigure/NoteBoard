@@ -354,8 +354,8 @@ export function renamePath(from: string, to: string): Promise<void> {
   return invoke<void>('rename_path', { from, to });
 }
 
-export function moveToTrash(path: string): Promise<void> {
-  return invoke<void>('move_to_trash', { path });
+export function moveToTrash(path: string, requireSyncTrash = false): Promise<void> {
+  return invoke<void>('move_to_trash', { path, requireSyncTrash });
 }
 
 export function pathExists(path: string): Promise<PathExistsResult> {

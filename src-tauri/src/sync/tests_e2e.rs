@@ -180,3 +180,37 @@ fn two_devices_full_lifecycle() {
     assert_eq!(copy.orig_path, "a.md");
     assert_eq!(std::fs::read_to_string(c.path(&copy.id)).unwrap(), "C 设备上很久以前的 a");
 }
+
+// 自定义目录未开启多端同步时，文件和整个文件夹都应可恢复到原位置。
+#[test]
+fn offline_trash_roundtrip() {
+    let _guard = state::TEST_STATE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let data = tempfile::tempdir().unwrap();
+    crate::app_dirs::set_data_root(data.path().to_path_buf());
+    let mut device = Device::new("offline");
+    let mut settings = device.settings();
+    settings.enabled = false;
+    device.write("项目/笔记.md", "原文");
+    device.write("项目/资料/a.md", "附件");
+    device.with_state(|root| {
+        let delete = |path: &Path| super::hooks::delete_with_settings(path, &settings, true);
+        assert!(delete(root).is_none());
+        assert!(delete(data.path()).is_none());
+        assert!(delete(&root.join(".nb-trash/a.md")).is_none());
+        // 覆盖普通删除和移动端明确要求回收两条路径。
+        for (rel, required) in [("项目/笔记.md", false), ("项目/资料", true)] {
+            super::hooks::delete_with_settings(&root.join(rel), &settings, required).unwrap().unwrap();
+            assert!(!root.join(rel).exists());
+        }
+        state::bind(&settings.root_dir, "首次联网");
+        let items = trash::list_items(root, 30, true);
+        assert_eq!(items.len(), 2);
+        for item in items {
+            trash::restore(root, &item.id).unwrap();
+        }
+        settings.trash_enabled = false;
+        assert!(super::hooks::delete_with_settings(&root.join("项目/笔记.md"), &settings, true).is_none());
+    });
+    assert_eq!(device.read("项目/笔记.md").unwrap(), "原文");
+    assert_eq!(device.read("项目/资料/a.md").unwrap(), "附件");
+}

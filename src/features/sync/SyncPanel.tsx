@@ -425,7 +425,7 @@ function TrashSection({ draft, update, onOpenTrash }: { draft: SyncConfigFile; u
       </div>
       <ToggleRow
         title="启用回收站"
-        desc="同步文件夹中删除的文件和文件夹先移入回收站（文件树底部的「回收站」），回收站同样参与同步，任一设备都能恢复；关闭后删除会同步为直接删除。"
+        desc="仅保护同步文件夹内的文件和文件夹。未开启多端同步也可在本机恢复，开启后回收站会随文件一起同步。"
         checked={draft.sync.trashEnabled}
         onChange={(checked) => update((c) => (c.sync.trashEnabled = checked), true)}
       />

@@ -1,6 +1,6 @@
 // NoteBoard 同步回收站（同步目录下的 .nb-trash）
 //
-// 启用多端同步与回收站后，应用内删除同步目录中的文件/文件夹会移入此处（保留原目录结构），
+// 启用回收站后，应用内删除同步目录中的文件/文件夹会移入此处（保留原目录结构），
 // 回收站内容同样参与同步：一端删除后其他端也移入回收站，任一端都可以恢复。
 // 每个顶层条目记录原位置与删除时间，超过保留天数后自动彻底删除。
 
@@ -88,6 +88,8 @@ pub fn move_into_trash(root: &Path, target: &Path) -> Result<String, String> {
     let top = unique_rel_path(&candidate, |p| rel_to_abs(root, p).exists());
     std::fs::rename(target, rel_to_abs(root, &top)).map_err(|e| format!("移入回收站失败：{}", e))?;
     let at = now_ms();
+    // 首次联网前也要绑定本地目录，否则首次同步会清掉刚记录的原路径。
+    state::bind_trash_root(&root.to_string_lossy());
     hint_moves(&rel, &top, at);
     state::with_state(|s| {
         s.trash.insert(top.clone(), TrashItemMeta { orig: rel.clone(), at, is_dir });

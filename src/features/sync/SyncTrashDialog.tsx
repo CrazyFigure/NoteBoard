@@ -131,7 +131,9 @@ export function SyncTrashDialog() {
         <div className="nb-sync-dialog-body">
           <div className="nb-sync-muted">
             {config?.sync.trashEnabled
-              ? `同步文件夹中删除的文件会保留在这里${config.sync.trashDays > 0 ? ` ${config.sync.trashDays} 天` : ''}，并同步到其他设备。`
+              ? !config.sync.enabled
+                ? '同步文件夹内删除的内容保留在本机，开启多端同步后才会同步到其他设备。'
+                : `同步文件夹中删除的文件会保留在这里${config.sync.trashDays > 0 ? ` ${config.sync.trashDays} 天` : ''}，并同步到其他设备。`
               : '回收站当前未启用，新的删除不会再进入回收站；已有条目仍可恢复。'}
             回收站中的文件不能直接打开，恢复后即可使用；原位置已有同名文件时会自动重命名。
             {root ? '' : ' 尚未设置同步文件夹。'}

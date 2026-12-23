@@ -406,11 +406,13 @@ mod rename_tests {
 
 /// 移到回收站
 #[tauri::command]
-pub fn move_to_trash(path: String) -> Result<(), String> {
-    // 已开启多端同步且启用回收站时，同步目录内的删除移入同步回收站（可在各设备恢复）
-    let result = match crate::sync::hooks::try_move_to_sync_trash(Path::new(&path)) {
-        Some(result) => result,
-        None => trash::move_to_trash(Path::new(&path)),
+pub fn move_to_trash(path: String, require_sync_trash: Option<bool>) -> Result<(), String> {
+    // 若确认框承诺可恢复，即使此时配置发生变化也不允许回退到永久删除。
+    let target = Path::new(&path);
+    let result = if require_sync_trash == Some(true) {
+        crate::sync::hooks::move_to_required_trash(target)
+    } else {
+        crate::sync::hooks::try_move_to_sync_trash(target).unwrap_or_else(|| trash::move_to_trash(target))
     };
     // 删除成功后历史转入待清理（保留期内恢复同一文件时重新关联）
     if result.is_ok() {
