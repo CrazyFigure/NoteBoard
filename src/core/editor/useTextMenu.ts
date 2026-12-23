@@ -322,5 +322,8 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition,
     setPosition(point);
   }
 
-  return { position, close, handlers: { onContextMenu, onTouchStartCapture } };
+  // 仅由本钩子处理的正文自行判断单击，避免全局守卫与选区手势重复唤起。
+  return { position, close, handlers: {
+    onContextMenu, onTouchStartCapture, 'data-nb-text-menu': enabled ? '' : undefined,
+  } };
 }

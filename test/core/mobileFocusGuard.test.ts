@@ -1,6 +1,5 @@
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { installMobileFocusGuard } from '@/mobile/focusGuard';
-
 import { showEditorKeyboard } from '@/core/ipc/commands';
 
 const platform = vi.hoisted(() => ({ TARGET_PLATFORM: 'web' }));
@@ -86,32 +85,41 @@ it('已打开的键盘和鼠标操作不改变输入模式', () => {
   expect(root.hasAttribute('inputmode')).toBe(false);
 });
 
-it.each(['单击', '双击', '长按', '移动', '取消', '改点导航'])('Android 搜索框仅单击唤起输入法，场景为%s', action => {
+// 通过同一组手势核对普通输入框、画板文本框、独立编辑器以及带多段样式的节点标题。
+const gestures = ['单击', '双击', '长按', '移动', '取消', '改点导航'];
+it.each(['input', 'textarea', 'cm-content', 'nb-mindmap-title-editor'].flatMap(kind =>
+  gestures.map(action => ({ kind, action })),
+))('Android $kind 仅单击唤起输入法，场景为$action', ({ kind, action }) => {
   vi.useFakeTimers();
   platform.TARGET_PLATFORM = 'android';
-  const input = document.createElement('input');
+  const input = kind === 'input' || kind === 'textarea' ? document.createElement(kind) : editorRoot(kind);
+  const first = document.createElement('span');
+  const second = document.createElement('span');
+  if (input.isContentEditable) input.append(first, second);
+  let target = input.isContentEditable ? first : input;
   const next = document.createElement('button');
   document.body.append(input, next);
   const touch = (type: string, x = 10) => {
     const touches = type === 'touchend' ? [] : [{ clientX: x, clientY: 12 }];
-    input.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { touches }));
+    target.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { touches }));
   };
-  press(input);
+  press(target);
   touch('touchstart');
   input.focus();
-  expect(input.inputMode).toBe('none');
+  expect(input.getAttribute('inputmode')).toBe('none');
   if (action === '长按') vi.advanceTimersByTime(400);
   if (action === '移动') touch('touchmove', 60);
   touch(action === '取消' ? 'touchcancel' : 'touchend');
   vi.advanceTimersByTime(100);
   expect(showEditorKeyboard).not.toHaveBeenCalled();
   if (action === '双击') {
-    press(input);
+    if (input.isContentEditable) target = second;
+    press(target);
     touch('touchstart');
     touch('touchend');
   }
   if (action === '改点导航') press(next);
   vi.advanceTimersByTime(350);
   expect(showEditorKeyboard).toHaveBeenCalledTimes(action === '单击' ? 1 : 0);
-  expect(input.inputMode).toBe(action === '单击' ? '' : 'none');
+  expect(input.getAttribute('inputmode')).toBe(action === '单击' ? null : 'none');
 });
