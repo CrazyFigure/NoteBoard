@@ -61,7 +61,10 @@ export function MarkdownModeToggle({ viewMode, onToggle }: MarkdownModeTogglePro
     let frame = 0;
     let forced = false;
     let shown = false;
+    // 按钮按下后，轻微位移和编辑器失焦引起的选区变化都不能在 click 前隐藏目标。
+    let pressing: number | null = null;
     const hide = () => {
+      if (pressing !== null) return;
       cancelAnimationFrame(frame);
       frame = 0;
       forced = false;
@@ -73,6 +76,7 @@ export function MarkdownModeToggle({ viewMode, onToggle }: MarkdownModeTogglePro
 
     // 每帧最多测量一次。底部 10px 是主动唤出入口，向上移到按钮时保持可点击。
     const move = (event: PointerEvent) => {
+      if (pressing !== null) return;
       if (event.pointerType === 'touch' || event.buttons) return hide();
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
@@ -96,9 +100,27 @@ export function MarkdownModeToggle({ viewMode, onToggle }: MarkdownModeTogglePro
     };
     const down = (event: PointerEvent) => {
       if (!capsule.contains(event.target as Node)) hide();
+      else if (event.button === 0 && pressing === null) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+        pressing = event.pointerId;
+      }
+    };
+    // 保留原生 click 的松手判定，移出松手或系统取消时恢复避让，不强制切换。
+    const release = (event: PointerEvent) => {
+      if (event.pointerId !== pressing) return;
+      pressing = null;
+      if (event.type === 'pointercancel' || !(event.target instanceof Node && capsule.contains(event.target))) hide();
+    };
+    const reset = () => {
+      pressing = null;
+      hide();
     };
     root.addEventListener('pointermove', move);
     root.addEventListener('pointerdown', down);
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', release, true);
+    window.addEventListener('blur', reset);
     root.addEventListener('pointerleave', hide);
     root.addEventListener('scroll', hide, true);
     root.addEventListener('keydown', hide);
@@ -108,6 +130,9 @@ export function MarkdownModeToggle({ viewMode, onToggle }: MarkdownModeTogglePro
       cancelAnimationFrame(frame);
       root.removeEventListener('pointermove', move);
       root.removeEventListener('pointerdown', down);
+      window.removeEventListener('pointerup', release, true);
+      window.removeEventListener('pointercancel', release, true);
+      window.removeEventListener('blur', reset);
       root.removeEventListener('pointerleave', hide);
       root.removeEventListener('scroll', hide, true);
       root.removeEventListener('keydown', hide);

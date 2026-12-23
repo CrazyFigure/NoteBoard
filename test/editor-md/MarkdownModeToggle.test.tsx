@@ -42,7 +42,8 @@ describe('悬浮模式按钮避让', () => {
     document.body.appendChild(host);
     const root = createRoot(host);
     try {
-      await act(async () => root.render(<TooltipProvider><p>正文</p><MarkdownModeToggle viewMode={viewMode} onToggle={vi.fn()} /></TooltipProvider>));
+      const onToggle = vi.fn();
+      await act(async () => root.render(<TooltipProvider><p>正文</p><MarkdownModeToggle viewMode={viewMode} onToggle={onToggle} /></TooltipProvider>));
       const button = host.querySelector<HTMLElement>('.nb-md-mode-toggle')!;
       const text = host.querySelector('p')!.firstChild!;
       host.getBoundingClientRect = () => new DOMRect(0, 0, 500, 400);
@@ -66,6 +67,26 @@ describe('悬浮模式按钮避让', () => {
       move(396);
       move(365);
       expect(button.style.pointerEvents).toBe('auto');
+      // 按下后轻微移动、选区变化不能让松手时的命中目标消失或被重建。
+      const target = button.querySelectorAll('button')[viewMode === 'visual' ? 1 : 0]!;
+      const pointer = (type: string) => act(() => {
+        target.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true }), { pointerId: 1 }));
+      });
+      pointer('pointerdown');
+      move(366, 1);
+      act(() => { document.dispatchEvent(new Event('selectionchange')); });
+      expect(button.style.pointerEvents).toBe('auto');
+      expect(target.isConnected).toBe(true);
+      pointer('pointerup');
+      expect(onToggle).not.toHaveBeenCalled();
+      act(() => target.click());
+      expect(onToggle).toHaveBeenCalledExactlyOnceWith(viewMode === 'visual' ? 'source' : 'visual');
+      // 系统取消手势后立即恢复隐藏和正文拖选避让。
+      pointer('pointerdown');
+      pointer('pointercancel');
+      expect(button.style.pointerEvents).toBe('none');
+      expect(onToggle).toHaveBeenCalledTimes(1);
+      move(396);
       move(396, 1);
       expect(button.style.pointerEvents).toBe('none');
       hit.mockReturnValue(null);
