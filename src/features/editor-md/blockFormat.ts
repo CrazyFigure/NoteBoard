@@ -33,8 +33,6 @@ const INDENT_STEP_EM = 2;
 const FORMATTABLE_TYPES = new Set(['paragraph', 'heading']);
 // 位于这些节点内的块不提供对齐与缩进：列表项改用层级缩进，表格单元格只能写行内内容
 const UNFORMATTABLE_ANCESTORS = new Set(['listItem', 'taskItem', 'tableCell', 'tableHeader']);
-// 空段落写作 `&nbsp;`（官方段落扩展的空段落标记），否则 div 正文为空、对齐信息无处承载
-const EMPTY_PARAGRAPH_MARKDOWN = '&nbsp;';
 
 // 开始标签：align、style 各自可选但至少出现一个，随后与标准写法逐字比对
 const OPEN_TAG_PATTERN = /^<div(?: align="(center|right)")?(?: style="margin-left: (\d+)em")?>$/;
@@ -87,7 +85,7 @@ export function matchBlockFormat(src: string): BlockFormatMatch | null {
   // 按需逐行读取：src 是剩余全文，整篇切分会让每个格式块都付出 O(全文) 的代价
   const lines = new SourceLines(src);
   const parsed = readDivBody(lines, 0);
-  if (!parsed || parsed.body.trim() === '') return null;
+  if (!parsed) return null;
   const { body, closeIndex } = parsed;
   // 结束标签后必须是空行或文末，否则 CommonMark 会把后续文字并入同一 HTML 块
   const after = lines.at(closeIndex + 1);
@@ -141,11 +139,11 @@ function wrapBlockFormat(
 ): string {
   const open = renderBlockFormatOpenTag(node.attrs?.textAlign, node.attrs?.indent);
   if (!open || ['tableCell', 'tableHeader'].includes(String(context?.parentType))) return rendered;
-  // 空标题本就不输出；空段落写作 &nbsp;，保证往返后对齐信息仍在
-  if (rendered === '' && node.type !== 'paragraph') return rendered;
-  const body = rendered === '' ? EMPTY_PARAGRAPH_MARKDOWN : rendered;
+  // 空段落的格式由标签承载，沿用 readDivBody 的空正文写法，避免回车后产生占位文本。
+  if (!rendered && node.type !== 'paragraph') return '';
+  const body = rendered ? rendered + '\n\n' : '';
   // 首尾标签走原样片段，避免全文后处理误改
-  return `${emitRawSegment(open)}\n\n${body}\n\n${emitRawSegment(DIV_CLOSE_TAG)}`;
+  return `${emitRawSegment(open)}\n\n${body}${emitRawSegment(DIV_CLOSE_TAG)}`;
 }
 
 type RenderMarkdown = (node: JSONContent, helpers: MarkdownRendererHelpers, context: RenderContext) => string;
@@ -158,7 +156,7 @@ export const FormattedParagraph = Paragraph.extend({
     return { ...this.parent?.(), ...blockFormatAttributes() };
   },
   renderMarkdown(node, helpers, context) {
-    // 普通空段以块分隔符表示；只有无正文且带对齐或缩进的 div 需要显式占位。
+    // 普通空段以块分隔符表示；带对齐或缩进的空段保留外层 div。
     const content = node.content ?? [];
     // Markdown 的双空格只在两个有内容的行之间有效；边界和连续换行用 <br> 保存。
     const inline = content.map((child, index) => child.type === 'hardBreak'
@@ -185,7 +183,10 @@ export const BlockFormatSyntax = Extension.create({
     tokenize: (src, _tokens, lexer) => {
       const match = matchBlockFormat(src);
       if (!match) return undefined;
-      const tokens = lexer.blockTokens(match.body);
+      // 空正文不会产生词法块，显式还原可继续输入的空段落，兼容旧版的空白占位。
+      const tokens: MarkdownToken[] = match.body === '' || match.body === '&nbsp;'
+        ? [{ type: 'paragraph', raw: '', tokens: [] }]
+        : lexer.blockTokens(match.body);
       const block = singleFormattableBlock(tokens);
       if (!block) return undefined;
       const leadingBreak = block.type === 'paragraph' && tokens[0]?.type === 'space' && tokens[0].raw === '\n';

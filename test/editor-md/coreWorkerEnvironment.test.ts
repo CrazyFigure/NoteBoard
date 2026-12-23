@@ -6,6 +6,15 @@ import { buildCoreExtensions } from '../../src/features/editor-md/extensions/cor
 import { getMarkdownManager, serializeMarkdownFromDoc } from '../../src/features/editor-md/serialize';
 import { prepareVisualDocumentData } from '../../src/features/editor-md/visualPreparationData';
 
+it('后台解析不间断空格与旧版空段时不产生字面实体', async () => {
+  const content = '前&nbsp;后\n\n<div align="center">\n\n&nbsp;\n\n</div>';
+  const prepared = await prepareVisualDocumentData(content, async () => {});
+  const [first, second] = prepared.document.content!;
+  expect(first.content?.map((child) => child.text).join('')).toBe('前\u00a0后');
+  expect(second.attrs?.textAlign).toBe('center');
+  expect(second.content ?? []).toEqual([]);
+});
+
 it('无 DOM、store 和原生桥接也能准备含图表与非标准缩进的文档', async () => {
   expect(typeof window).toBe('undefined');
   const content = '# 标题\n\n- 一\n  - 子项\n\n```mermaid\ngraph TD; A-->B\n```\n\n```mindmap\n{"version":1,"root":{"id":"root","text":"中心","children":[]},"layout":"right","theme":"classic"}\n```\n\n$x$ 与 [[笔记]] 和 \\(\\frac{a}{b}\\)\n\n\\[\nx^2 + y^2\n\\]\n';

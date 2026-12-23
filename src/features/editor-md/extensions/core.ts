@@ -54,7 +54,7 @@ export const MarkdownDocumentAttributes = Extension.create({
             default: '',
             rendered: false,
           },
-          // 原文是否以实体（&nbsp; 等）书写不可见空白：是则序列化写回实体，否则保持字符原样
+          // 原文是否以实体（&emsp; 等）书写不可见空白：是则序列化写回实体，否则保持字符原样
           invisibleCharEntities: {
             default: false,
             rendered: false,

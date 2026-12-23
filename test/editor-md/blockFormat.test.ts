@@ -96,8 +96,31 @@ describe('对齐与缩进：命令', () => {
 
     editor.commands.setContent({ type: 'doc', content: [{ type: 'paragraph', attrs: { textAlign: 'right' } }] });
     const empty = serializeMarkdown(editor);
+    expect(empty).toBe('<div align="right">\n\n</div>');
     expect(roundTrip(empty)).toBe(empty);
     expect(topLevelFormats()).toEqual([['paragraph', 'right', 0]]);
+  });
+
+  it('居中缩进段连续分段、重开和继续输入都不引入占位文本', () => {
+    const open = '<div align="center" style="margin-left: 2em">';
+    roundTrip(`${open}\n\n正文\n\n</div>`);
+    editor.commands.setTextSelection(3);
+    editor.commands.splitBlock();
+    editor.commands.splitBlock();
+    const output = serializeMarkdown(editor);
+    expect(output).toBe(`${open}\n\n正文\n\n</div>\n\n${open}\n\n</div>\n\n${open}\n\n</div>`);
+    expect(roundTrip(output)).toBe(output);
+    expect(topLevelFormats()).toEqual(Array(3).fill(['paragraph', 'center', 1]));
+    editor.commands.insertContentAt(editor.state.doc.content.size - 1, '继续');
+    expect(serializeMarkdown(editor)).toContain(`${open}\n\n继续\n\n</div>`);
+  });
+
+  it('旧格式空段不改写原文，编辑后不再携带占位符', () => {
+    const source = '<div align="right">\n\n&nbsp;\n\n</div>';
+    expect(roundTrip(source)).toBe(source);
+    expect(editor.state.doc.firstChild?.content.size).toBe(0);
+    editor.commands.insertContentAt(1, '正文');
+    expect(serializeMarkdown(editor)).toBe('<div align="right">\n\n正文\n\n</div>');
   });
 
   it('列表项内不提供对齐，缩进改为调整列表层级', () => {

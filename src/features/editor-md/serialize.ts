@@ -553,7 +553,7 @@ function escapeMarkdownText(text: string, invisibleAsEntities = false): string {
       output += mustEscapeBackslash ? '\\\\' : '\\';
       continue;
     }
-    // 原文以实体书写不可见空白（如 `&nbsp;`）时写回实体；否则保持字符原样
+    // 原文以实体书写不可见空白（如 `&emsp;`）时写回实体；否则保持字符原样
     const invisibleEntity = invisibleAsEntities ? INVISIBLE_CHARACTER_ENTITIES[character] : undefined;
     if (invisibleEntity) {
       output += invisibleEntity;

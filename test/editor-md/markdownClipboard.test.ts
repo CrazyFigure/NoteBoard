@@ -96,6 +96,15 @@ describe('Markdown 文档剪贴板', () => {
     expect(serializeMarkdown(destination)).toBe(copied.text);
   });
 
+  it('复制粘贴旧版空段和正文中的空格时不生成实体', () => {
+    const source = '前&nbsp;后\n\n<div align="center">\n\n&nbsp;\n\n</div>\n\n结尾';
+    const copied = copySelection(createEditor(source));
+    expect(copied.text).toBe('前\u00a0后\n\n<div align="center">\n\n</div>\n\n结尾');
+    const destination = createEditor('');
+    pasteSelection(destination, copied.data);
+    expect(serializeMarkdown(destination)).toBe(copied.text);
+  });
+
   it('只有纯文本类型时也能把显式链接粘成同一条链接', () => {
     const text = '地址：[https://example.test/path](https://example.test/path)';
     const destination = createEditor('前文');

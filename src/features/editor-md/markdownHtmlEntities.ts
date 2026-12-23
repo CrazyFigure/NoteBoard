@@ -15,9 +15,11 @@ let decoderElement: HTMLTextAreaElement | null = null;
 /**
  * 解码命名实体；未知名称返回 null。
  * 借助浏览器内置的 HTML 实体表（textarea 只解析文本，传入的字符串已由正则限定为单个实体，不含标签）。
- * 无 DOM 环境（如 Worker）时返回 null，保持旧行为（按字面文本处理）。
+ * 无 DOM 环境（如 Worker）仅解码不间断空格，其余命名实体仍按字面文本处理。
  */
 function decodeNamedEntity(name: string): string | null {
+  // 大文档在无 DOM 的 Worker 中也要解码不间断空格，避免挂载后成为字面文本。
+  if (name === 'nbsp' || name === 'NonBreakingSpace') return '\u00a0';
   const cached = namedEntityCache.get(name);
   if (cached !== undefined) return cached;
   if (typeof document === 'undefined') return null;
@@ -56,12 +58,12 @@ export function isDecodableEntitySuffix(suffix: string): boolean {
 }
 
 /**
- * 不可见的空白类字符及其实体写法。原文用实体书写它们时（如 `&nbsp;`），序列化沿用实体；
+ * 不可见的空白类字符及其实体写法。原文用实体书写它们时（如 `&emsp;`），序列化沿用实体；
  * 原文直接使用字符（如从网页复制来的不间断空格）时保持字符原样，见 usesInvisibleCharacterEntities。
  * 只收录空白与零宽空格；零宽连接符等会出现在表情序列中，不在此列。
  */
 export const INVISIBLE_CHARACTER_ENTITIES: Record<string, string> = {
-  ' ': '&nbsp;',
+  // 不间断空格始终按字符输出，避免原文的实体写法扩散到粘贴和新输入的正文。
   ' ': '&ensp;',
   ' ': '&emsp;',
   ' ': '&thinsp;',

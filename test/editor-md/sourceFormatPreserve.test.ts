@@ -110,8 +110,8 @@ describe('HTML 实体', () => {
   });
 
   it.each([
-    ['不间断空格写回 &nbsp;', 'a&nbsp;&nbsp;b'],
-    ['表格中的 &nbsp;', '| a | b |\n| --- | --- |\n| &nbsp; | x |'],
+    ['行内代码中的空格实体', '`&nbsp; \\&nbsp;`'],
+    ['围栏中的空格实体', '```html\n&nbsp; \\&nbsp;\n```'],
     ['字面的 &copy; 文本保持编码', '&amp;copy; 与 &foo;'],
     ['行内代码中的实体不解码', '`code &copy;`'],
     ['普通 & 符号', 'AT&T R&D'],
@@ -123,8 +123,9 @@ describe('HTML 实体', () => {
     expect(roundTrip('a b')).toBe('a b');
   });
 
-  it('原文使用 &nbsp; 实体时，同文档中的不间断空格字符统一写为实体', () => {
-    expect(roundTrip('a&nbsp;b 与 c d')).toBe('a&nbsp;b 与 c&nbsp;d');
+  it('重写正文时保留不间断空格字符，不因其他实体而产生新占位', () => {
+    expect(roundTrip('a&nbsp;&nbsp;b 与 c\u00a0d &emsp;')).toBe('a\u00a0\u00a0b 与 c\u00a0d &emsp;');
+    expect(roundTrip('| a | b |\n| --- | --- |\n| &nbsp; | x&nbsp;y |')).toBe('| a | b |\n| --- | --- |\n|  | x\u00a0y |');
   });
 
   it('可视化中新建的文档保持不间断空格字符原样', () => {
