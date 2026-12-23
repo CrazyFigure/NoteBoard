@@ -196,6 +196,22 @@ pub mod commands {
         Ok(())
     }
 
+    /// 正文单击确认后唤起 Android 输入法，兼容未提供网页键盘接口的 WebView
+    #[tauri::command]
+    pub fn show_editor_keyboard(app: tauri::AppHandle) -> Result<(), String> {
+        let _ = &app;
+        #[cfg(target_os = "android")]
+        {
+            use tauri::Manager;
+            let bridge = app.try_state::<NbMobile<tauri::Wry>>().ok_or("原生桥接未初始化")?;
+            bridge
+                .0
+                .run_mobile_plugin::<serde_json::Value>("showEditorKeyboard", ())
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
     /// 设置系统栏（状态栏/导航栏）背景色与图标深浅，跟随应用主题（仅 Android）
     #[tauri::command]
     pub fn set_system_bar_style(app: tauri::AppHandle, color: String, dark: bool) -> Result<(), String> {

@@ -76,7 +76,7 @@ class NbMobilePlugin(private val activity: Activity) : Plugin(activity) {
   override fun load(webView: WebView) {
     // 冷启动：读取启动 Intent
     collectIntent(activity.intent)
-    applySystemInsets()
+    applySystemInsets(webView)
   }
 
   /**
@@ -84,18 +84,37 @@ class NbMobilePlugin(private val activity: Activity) : Plugin(activity) {
    * 而 WebView 的 safe-area env() 支持并不可靠。这里把系统栏、刘海与输入法区域作为内容视图内边距，
    * WebView 随之收缩：顶栏不被状态栏遮挡，键盘弹出时底部格式栏自动贴住键盘上沿。
    */
-  private fun applySystemInsets() {
+  private fun applySystemInsets(webView: WebView) {
     // 视图操作必须在主线程执行
     activity.runOnUiThread {
       val root = activity.findViewById<View>(android.R.id.content) ?: return@runOnUiThread
+      // WebView 的可视区会随宿主缩放，前端无法仅凭窗口尺寸判断输入法是否已经打开。
+      var keyboardVisible = false
       ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
         val area = insets.getInsets(
           WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime()
         )
+        val visible = insets.isVisible(WindowInsetsCompat.Type.ime())
+        if (visible != keyboardVisible) {
+          keyboardVisible = visible
+          webView.evaluateJavascript("document.documentElement?.toggleAttribute('data-nb-ime', $visible)", null)
+        }
         view.setPadding(area.left, area.top, area.right, area.bottom)
         WindowInsetsCompat.CONSUMED
       }
       ViewCompat.requestApplyInsets(root)
+    }
+  }
+
+  /** 旧 WebView 不提供 VirtualKeyboard API，确认单击且正文仍聚焦后由宿主唤起输入法。 */
+  @Command
+  fun showEditorKeyboard(invoke: Invoke) {
+    activity.runOnUiThread {
+      val view = activity.currentFocus
+      if (view is WebView && view.hasWindowFocus()) {
+        WindowCompat.getInsetsController(activity.window, view).show(WindowInsetsCompat.Type.ime())
+      }
+      invoke.resolve()
     }
   }
 

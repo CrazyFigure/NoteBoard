@@ -1,3 +1,5 @@
+import { IS_MOBILE_UI, TARGET_PLATFORM } from '../platform';
+import { showEditorKeyboard } from '../ipc/commands';
 import { caretAt, attachSelectionHandles } from './touchSelection';
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type TouchEvent } from 'react';
 
@@ -10,6 +12,15 @@ export interface TextMenuPosition {
 // 手指松开后给原生选区手柄及编辑器同步选区留出时间，连续拖动会重新计时。
 const SETTLE_MS = 240;
 const HOLD_MS = 350;
+// 单击立即定位光标，等第二次点按的窗口结束后才唤起软键盘。
+const DOUBLE_TAP_MS = 250;
+const DOUBLE_TAP_RADIUS = 32;
+
+interface TouchKeyboard {
+  show?: () => void;
+  hide?: () => void;
+  boundingRect?: DOMRect;
+}
 
 /** 优先放在选区外侧，跨屏选区退回避开松手点，长菜单在剩余空间内滚动。 */
 function touchPosition(root: HTMLElement, x: number, y: number): TextMenuPosition {
@@ -61,6 +72,7 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition,
   const [position, setPosition] = useState<TextMenuPosition | null>(null);
   // 部分内核将轻点已选文字合成为鼠标菜单事件，记录最近一次轻点以识别它。
   const lastTap = useRef(-Infinity);
+  const tapPoint = useRef<{ root: HTMLElement; x: number; y: number } | null>(null);
   const gesture = useRef<{ cancel: () => void; request: () => void } | null>(null);
   const close = useCallback(() => {
     gesture.current?.cancel();
@@ -101,11 +113,27 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition,
     const options = { capture: true, signal: controller.signal };
     const original = root.getAttribute('inputmode');
     const policy = root.getAttribute('virtualkeyboardpolicy');
+    const keyboard = (navigator as Navigator & { virtualKeyboard?: TouchKeyboard }).virtualKeyboard;
+    const android = TARGET_PLATFORM === 'android';
+    const visible = document.documentElement.hasAttribute('data-nb-ime') ||
+      (keyboard?.boundingRect?.height ?? 0) > 0;
+    const manual = !!keyboard?.show && 'virtualKeyboardPolicy' in root;
+    const defer = IS_MOBILE_UI && (manual || android) && !visible && original !== 'none' &&
+      policy !== 'manual' && root.isContentEditable && !target.closest('[contenteditable="false"]');
+    const prior = tapPoint.current;
+    const doubleTap = prior?.root === root && performance.now() - lastTap.current <= DOUBLE_TAP_MS &&
+      Math.hypot(x - prior.x, y - prior.y) <= DOUBLE_TAP_RADIUS;
+    tapPoint.current = null;
+    // 手动策略保留原生点按、双击选词和光标定位。旧版 Android 由原生桥负责单击唤起。
+    if (defer) {
+      if (manual) root.setAttribute('virtualkeyboardpolicy', 'manual');
+      else root.setAttribute('inputmode', 'none');
+    }
 
     function cancel() {
       clearTimeout(timer);
       controller.abort();
-      if (requested) {
+      if (requested || defer) {
         if (original === null) root.removeAttribute('inputmode');
         else root.setAttribute('inputmode', original);
         if (policy === null) root.removeAttribute('virtualkeyboardpolicy');
@@ -125,7 +153,7 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition,
       }, SETTLE_MS);
     }
 
-    // 在系统长按聚焦之前禁止软键盘，普通轻点和滚动不改变输入模式。
+    // 长按沿用原先的收键盘逻辑，普通点按不主动关闭已有键盘。
     function request() {
       if (!requested) {
         requested = true;
@@ -133,8 +161,7 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition,
         // 已在输入时先收起键盘。hide 要求手动策略，提前设置 none 会让请求失效。
         root.setAttribute('virtualkeyboardpolicy', 'manual');
         if (document.activeElement === root && original !== 'none') {
-          const keyboard = (navigator as Navigator & { virtualKeyboard?: { hide(): void } }).virtualKeyboard;
-          keyboard?.hide();
+          keyboard?.hide?.();
         }
         // 尚未聚焦时直接禁止唤起，兼容没有 VirtualKeyboard API 的 WebView。
         root.setAttribute('inputmode', 'none');
@@ -142,7 +169,8 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition,
       settle();
     }
 
-    gesture.current = { cancel, request };
+    // 双击时 WebView 也可能发送 contextmenu，只有仍在按住的长按可以主动收键盘。
+    gesture.current = { cancel, request: () => { if (down && !doubleTap) request(); } };
     timer = window.setTimeout(request, HOLD_MS);
     document.addEventListener('touchmove', (e) => {
       if (!down) return;
@@ -171,7 +199,18 @@ export function useTextMenu(enabled: boolean, prepare: (point: TextMenuPosition,
       down = false;
       if (!requested) {
         lastTap.current = performance.now();
-        return cancel();
+        if (!doubleTap) tapPoint.current = { root, x, y };
+        if (!defer) return cancel();
+        // 手指离开后才会发生合成 click，双击期间继续保持策略，不能在 touchend 就还原。
+        clearTimeout(timer);
+        timer = window.setTimeout(() => {
+          const show = !doubleTap && root.isConnected && document.activeElement === root &&
+            document.getSelection()?.isCollapsed;
+          if (show && manual) keyboard?.show?.();
+          cancel();
+          if (show && !manual) void showEditorKeyboard().catch(error => console.warn('唤起输入法失败', error));
+        }, DOUBLE_TAP_MS);
+        return;
       }
       // 原生长按已有选区时不改写它，保留系统手柄。没有选词或主动拖选时补齐两端。
       const selection = document.getSelection();

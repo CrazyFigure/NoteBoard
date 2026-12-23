@@ -293,6 +293,7 @@ pub fn run() {
             mobile_bridge::commands::take_incoming_files,
             mobile_bridge::commands::share_file,
             mobile_bridge::commands::move_app_to_background,
+            mobile_bridge::commands::show_editor_keyboard,
             mobile_bridge::commands::set_system_bar_style,
             // 多端同步与备份
             sync::commands::sync_get_config,

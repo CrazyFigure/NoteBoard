@@ -635,6 +635,11 @@ export function moveAppToBackground(): Promise<void> {
   return invoke<void>('move_app_to_background');
 }
 
+/** 兼容不支持手动键盘策略的 Android WebView。 */
+export function showEditorKeyboard(): Promise<void> {
+  return invoke<void>('show_editor_keyboard');
+}
+
 /** 设置系统栏背景色与图标深浅（Android，跟随应用主题） */
 export function setSystemBarStyle(color: string, dark: boolean): Promise<void> {
   return invoke<void>('set_system_bar_style', { color, dark });
