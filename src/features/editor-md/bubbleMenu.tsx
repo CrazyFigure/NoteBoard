@@ -1,3 +1,4 @@
+import { handleTextMenuTouch } from '../../core/editor/useTextMenu';
 import { useSearchStore } from '../../stores/searchStore';
 // NoteBoard 浮层菜单与表格工具条
 // 支持选中文本浮层菜单（缩进和对齐/粗体/斜体/代码/字体颜色/多色高亮/链接/清除格式等）与精美表格操作工具条
@@ -669,6 +670,7 @@ export function EditorBubbleMenu({
     >
       <div
         className="nb-bubble-menu"
+        onTouchStartCapture={handleTextMenuTouch}
         style={{
           display: 'flex',
           alignItems: 'center',

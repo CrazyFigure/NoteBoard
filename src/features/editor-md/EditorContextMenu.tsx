@@ -7,7 +7,7 @@ import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { closeHistory } from '@tiptap/pm/history';
 import { deleteSelectionAcrossTables } from './tableCrossDelete';
 import { TextSelection } from '@tiptap/pm/state';
-import type { TextMenuPosition } from '../../core/editor/useTextMenu';
+import { handleTextMenuTouch, type TextMenuPosition } from '../../core/editor/useTextMenu';
 import type { Editor } from '@tiptap/core';
 import { ALTERNATE_COPY_SHORTCUT, copySelectionAs, getAlternateCopyFormat, pasteFromClipboard } from './markdownClipboard';
 import { DEFAULT_DETAILS_SUMMARY, insertDetailsContent, requestDetailsSummaryFocus } from './detailsExtension';
@@ -340,6 +340,7 @@ export function EditorContextMenu({
       {/* ── 主右键菜单容器 ── */}
       <div
         ref={menuRef}
+        onTouchStartCapture={handleTextMenuTouch}
         className={position.touchHeight ? 'nb-context-menu nb-touch-text-menu' : 'nb-context-menu'}
         style={{
           position: 'fixed',
@@ -1136,6 +1137,7 @@ export function EditorContextMenu({
       {activeSubmenu && (
         <div
           ref={submenuRef}
+          onTouchStartCapture={handleTextMenuTouch}
           className="nb-context-menu"
           style={{
             position: 'fixed',
