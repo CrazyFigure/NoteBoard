@@ -146,7 +146,12 @@ export function startCursorNavigation(): () => void {
     exclusiveWhen: (event) => !event.isComposing && (!USES_COMMAND_KEY || (event.metaKey && !event.ctrlKey))
       && !useLayoutStore.getState().settingsModalVisible
       && !useSettingsStore.getState().settings.layout.disabledNavigationShortcuts?.includes(id)
-      && !(event.target instanceof Element && event.target.closest('input, textarea, [role="dialog"]')),
+      // 多维表格的隐藏剪贴板代理代表网格选区，仅放行标签切换，真实输入框和弹窗仍保留按键。
+      && !(event.target instanceof Element && event.target.closest(
+        id === 'previousTab' || id === 'nextTab'
+          ? 'input, textarea:not([data-bitable-clipboard-proxy]), [role="dialog"]'
+          : 'input, textarea, [role="dialog"]',
+      )),
     action: () => {
       if (id === 'previousTab' || id === 'nextTab') switchTab(id === 'previousTab' ? -1 : 1);
       else void navigate(id === 'cursorBack' ? back : forward, id === 'cursorBack' ? forward : back)

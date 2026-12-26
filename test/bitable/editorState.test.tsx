@@ -32,6 +32,9 @@ vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ label: 'nb
 import { BitableEditor } from '@/features/bitable/BitableEditor';
 import { serializeBitableDocument } from '@/features/bitable/bitableConverter';
 import { EditorActivityContext } from '@/core/editor/EditorActivityContext';
+import * as platform from '@/core/platform';
+import { initShortcuts } from '@/core/shortcuts';
+import { startCursorNavigation } from '@/features/session/cursorNavigation';
 import { getDocumentRevision, getEditorCapabilities, resetEditorRegistryForTest } from '@/core/editor/editorRegistry';
 import { getDocumentHistoryAvailability, clearAllDocumentHistories, applyDocumentContentAsChange, undoDocumentHistory } from '@/features/history/documentHistory';
 import { saveViewState, resetSuspensionForTest } from '@/features/session/editorSuspension';
@@ -282,6 +285,36 @@ describe('后台标签隔离', () => {
     const search = host.querySelector('input')!;
     await press(search, { key: 'z', ctrlKey: true });
     expectState(changed, true);
+  });
+
+  it.each([false, true])('剪贴板代理允许左右切换标签，保持单元格选区（Command 模式 %s）', async (command) => {
+    vi.spyOn(platform, 'USES_COMMAND_KEY', 'get').mockReturnValue(command);
+    const modifier = command ? { metaKey: true } : { ctrlKey: true };
+    const tab = useWindowStore.getState().getTab(key)!;
+    useWindowStore.setState({ tabs: [{ ...tab, key: 'left' }, tab, { ...tab, key: 'right' }] });
+    const cleanup = initShortcuts();
+    const stop = startCursorNavigation();
+    try {
+      const cell = host.querySelector('td[data-cell-row-idx="0"][data-cell-col-idx="0"]')!;
+      await act(async () => { cell.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })); });
+      await settle();
+      const proxy = host.querySelector('[data-bitable-clipboard-proxy]')!;
+      for (const [arrow, expected] of [['ArrowRight', 'right'], ['ArrowLeft', 'left']] as const) {
+        expect(document.activeElement).toBe(proxy);
+        await press(proxy, { key: arrow, ...modifier });
+        expect(useWindowStore.getState().activeKey).toBe(expected);
+        await renderEditor(false);
+        await renderEditor(true);
+        await settle();
+      }
+      // 回到表格后删除仍作用于原选区，真实文本框保留光标移动。
+      await press(proxy, { key: 'Delete' });
+      const current = JSON.parse(useDocumentStore.getState().getDocument(key)!.content!) as BitableDocument;
+      expect(current.rows[0].name).toBeNull();
+      outside.focus();
+      expect((await press(outside, { key: 'ArrowRight', ...modifier })).defaultPrevented).toBe(false);
+      expect(useWindowStore.getState().activeKey).toBe(key);
+    } finally { stop(); cleanup(); }
   });
 
   it('前台代理的方向键仍移动选区，删除只作用于移动后的单元格', async () => {
