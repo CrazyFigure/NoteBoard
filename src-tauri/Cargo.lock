@@ -2586,6 +2586,7 @@ dependencies = [
  "chrono",
  "crc32fast",
  "crossbeam-channel",
+ "dirs",
  "drag",
  "dunce",
  "encoding_rs",

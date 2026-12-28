@@ -55,6 +55,8 @@ rustc-hash = "2"
 
 # 桌面专属依赖：单实例、窗口状态记忆、系统回收站、font-kit 字体枚举均无 Android 后端
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+# 读取系统实际桌面路径，兼容重定向和本地化目录。
+dirs = "6"
 tauri-plugin-single-instance = "2.4"
 tauri-plugin-window-state = "2"
 # 全局唤起窗口快捷键（由 Rust 侧按设置注册，前端不直接调用插件）
