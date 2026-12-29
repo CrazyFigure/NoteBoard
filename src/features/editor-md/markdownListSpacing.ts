@@ -227,6 +227,11 @@ function tokenizeOrderedList(src: string, lexer: MarkdownLexerConfiguration): Ma
       return line.slice(Math.min(leading, bodyIndent));
     })].join('\n').replace(/(?:\n[ \t]*)+$/, '');
     const parts = lexer.blockTokens(body);
+    // 嵌在无序列表中时，Marked 会把首项正文分成带行内子节点的 text 块。
+    // 有序列表按纯文本读取这种块，需转为段落并保留原数组，供 Marked 延迟填入公式、粗体等。
+    for (const part of parts) {
+      if (part.type === 'text' && part.tokens) part.type = 'paragraph';
+    }
     // schema 要求首块为段落，空项或以代码等块开头时显式补齐。
     if (!parts[0] || !['paragraph', 'text'].includes(parts[0].type ?? '')) {
       parts.unshift({ type: 'paragraph', raw: '', tokens: [] });

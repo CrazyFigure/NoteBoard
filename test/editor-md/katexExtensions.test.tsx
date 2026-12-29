@@ -31,6 +31,34 @@ function collectNodes(root: JSONContent, type: string, result: JSONContent[] = [
 }
 
 describe('Markdown 数学公式', () => {
+  it('嵌套有序列表首项应同时解析多个行内公式和末尾加粗', () => {
+    const editor = new Editor({ element: null, extensions: buildCoreExtensions(), content: '' });
+    const markdown = [
+      '- **高频概念考点**：',
+      '  1. 频率 $f$ 越高、导体电导率 $\\sigma$ 越大、磁导率 $\\mu$ 越大，趋肤深度 $\\delta_s$ 越**小**；',
+      '  2. **为什么**？因为 $R_s$ 增大。',
+      '  3. 高频交流电阻 $R_{AC}$ 与 $\\sqrt{f}$ 成正比。',
+    ].join('\n');
+    try {
+      expect(parseMarkdown(editor, markdown)).toBe(true);
+      const list = collectNodes(editor.getJSON(), 'orderedList')[0];
+      const formulas = collectNodes(list, 'mathInline');
+      expect(formulas.map((node) => node.attrs?.latex))
+        .toEqual(['f', '\\sigma', '\\mu', '\\delta_s', 'R_s', 'R_{AC}', '\\sqrt{f}']);
+      expect(collectNodes(list, 'text').find((node) => node.text === '小')?.marks).toContainEqual({ type: 'bold' });
+      expect(serializeMarkdown(editor)).toBe(markdown);
+
+      // 编辑同一列表，绕过未修改块的原文复用，验证重新生成的 Markdown 仍可解析。
+      editor.view.dispatch(editor.state.tr.insertText('新增', 3));
+      const saved = serializeMarkdown(editor);
+      expect(saved).toContain('新增');
+      expect(parseMarkdown(editor, saved)).toBe(true);
+      expect(collectNodes(editor.getJSON(), 'mathInline')).toEqual(formulas);
+    } finally {
+      editor.destroy();
+    }
+  });
+
   it('LaTeX 圆括号行内公式应保留命令、上下标与相邻 Markdown 标记', () => {
     const editor = createMathEditor();
     const markdown = String.raw`结果为 \(\frac{a_1}{b^2}\)，以及 **\(x + y\)** 和 $z$。`;
