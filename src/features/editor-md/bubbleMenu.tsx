@@ -41,11 +41,12 @@ interface BubbleButtonProps {
   onClick: () => void;
   active?: boolean;
   title?: string;
+  shortcut?: string;
   danger?: boolean;
 }
 
 /** 悬浮菜单基础按钮组件（舒适 32px 尺寸与精美悬停/按压动效） */
-function BubbleButton({ icon, onClick, active, title, danger }: BubbleButtonProps) {
+function BubbleButton({ icon, onClick, active, title, shortcut, danger }: BubbleButtonProps) {
   const [hovered, setHovered] = useState(false);
   const [pressed, setPressed] = useState(false);
 
@@ -100,7 +101,7 @@ function BubbleButton({ icon, onClick, active, title, danger }: BubbleButtonProp
         transition: 'all var(--transition-fast)',
         userSelect: 'none',
       }}
-      aria-label={title}
+      aria-label={shortcut ? formatShortcut(`${title} (${shortcut})`) : title}
     >
       {icon}
     </button>
@@ -108,7 +109,7 @@ function BubbleButton({ icon, onClick, active, title, danger }: BubbleButtonProp
 
   if (title) {
     return (
-      <Tooltip content={title} side="top" sideOffset={6}>
+      <Tooltip content={title} shortcut={shortcut} side="top" sideOffset={6}>
         {btn}
       </Tooltip>
     );
@@ -699,25 +700,25 @@ export function EditorBubbleMenu({
         <MenuDivider />
 
         <BubbleButton
-          title={formatShortcut('粗体 (Ctrl+B)')}
+          title="粗体" shortcut="Ctrl+B"
           icon={<Bold size={16} />}
           onClick={() => applyFormat('emphasis', () => editor.chain().focus().toggleBold().run())}
           active={formatState.bold}
         />
         <BubbleButton
-          title={formatShortcut('斜体 (Ctrl+I)')}
+          title="斜体" shortcut="Ctrl+I"
           icon={<Italic size={16} />}
           onClick={() => applyFormat('emphasis', () => editor.chain().focus().toggleItalic().run())}
           active={formatState.italic}
         />
         <BubbleButton
-          title={formatShortcut('下划线 (Ctrl+U)')}
+          title="下划线" shortcut="Ctrl+U"
           icon={<Underline size={16} />}
           onClick={() => applyFormat('style', () => editor.chain().focus().toggleUnderline().run())}
           active={formatState.underline}
         />
         <BubbleButton
-          title={formatShortcut('删除线 (Ctrl+Shift+X)')}
+          title="删除线" shortcut="Ctrl+Shift+X"
           icon={<Strikethrough size={16} />}
           onClick={() => applyFormat('style', () => editor.chain().focus().toggleStrike().run())}
           active={formatState.strike}
@@ -768,7 +769,7 @@ export function EditorBubbleMenu({
 
         {/* 超链接设置按钮：优先打开定制美观弹窗 */}
         <BubbleButton
-          title={formatShortcut('设置/修改超链接 (Ctrl+K)')}
+          title="设置/修改超链接" shortcut="Ctrl+K"
           icon={<Link2 size={16} />}
           onClick={() => {
             if (onOpenLinkModal) {

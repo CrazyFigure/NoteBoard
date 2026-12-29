@@ -1,3 +1,4 @@
+import { ShortcutBadge } from '../../components/ShortcutBadge';
 // NoteBoard 资源管理器：树节点
 // 24px 行高、depth*12+8 缩进、缩进导线、图标、悬停、当前 tab 高亮、行内重命名与右键菜单
 // 详见 docs/07-UI布局与交互规范.md §5.1
@@ -889,11 +890,7 @@ function ContextMenuItem({
         <Icon size={13} style={{ flexShrink: 0 }} />
         <span>{label}</span>
       </div>
-      {shortcut && (
-        <span style={{ fontSize: 10, color: 'var(--editor-text-muted)', marginLeft: 16 }}>
-          {shortcut}
-        </span>
-      )}
+      <ShortcutBadge shortcut={shortcut} />
     </button>
   );
 }

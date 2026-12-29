@@ -9,7 +9,7 @@ import { Check, ChevronDown, Folder, FolderPlus, HardDrive, Search, X } from 'lu
 import * as ipc from '../../core/ipc/commands';
 import type { LocalSearchDrive } from '../../core/ipc/types';
 import { TARGET_PLATFORM, USES_WINDOWS_PATHS } from '../../core/platform';
-import { formatShortcut } from '../../core/shortcuts';
+import { ShortcutBadge } from '../../components/ShortcutBadge';
 import { useLocalSearchSettings, useSettingsStore } from '../../stores/settingsStore';
 import { useSyncStore } from '../../stores/syncStore';
 import { showToast } from '../../stores/toastStore';
@@ -95,7 +95,7 @@ export function LocalSearchSettingsCard() {
             <span>本地文件搜索</span>
           </div>
           <div className="nb-settings-toggle-desc" style={{ marginTop: 4 }}>
-            {formatShortcut('Ctrl + Shift + F')} 搜索文件名与内容
+            <ShortcutBadge shortcut="Ctrl + Shift + F" /> 搜索文件名与内容
           </div>
         </div>
         <SettingsSwitch
@@ -182,7 +182,7 @@ export function WebSearchSettingsCard() {
             <span>全局搜索</span>
           </div>
           <div className="nb-settings-toggle-desc" style={{ marginTop: 4 }}>
-            {formatShortcut('Ctrl + Shift + F')} 搜索文件名与内容 · {hint}
+            <ShortcutBadge shortcut="Ctrl + Shift + F" /> 搜索文件名与内容 · {hint}
           </div>
         </div>
         <SettingsSwitch

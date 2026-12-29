@@ -1,4 +1,4 @@
-import { HIDE_SHORTCUTS, IS_MOBILE_UI } from '../../core/platform';
+import { IS_MOBILE_UI } from '../../core/platform';
 // NoteBoard 顶部操作栏基础 UI 组件集
 // 包含：基础按钮、下拉菜单容器、多级子菜单项、调色盘、分割线等
 // 严格遵循 Hover、Active、Pressed 状态反馈与主题 Token
@@ -7,7 +7,7 @@ import React, { useState, useEffect, useRef, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, Check } from 'lucide-react';
 import { Tooltip } from '../../components/Tooltip';
 import { isTouchInteraction } from '../../core/inputModality';
-import { formatShortcut } from '../../core/shortcuts';
+import { ShortcutBadge } from '../../components/ShortcutBadge';
 import { useViewportClamp } from '../../components/useViewportClamp';
 import { CustomColorSection } from '../../components/colorPicker/CustomColorPicker';
 
@@ -413,12 +413,7 @@ export function ToolbarDropdownItem({
       {/* 右侧指示：当前选中 Check、快捷键或子菜单箭头 */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 12 }}>
         {active && !hasSubmenu && <Check size={13} strokeWidth={2.5} color="var(--accent-500, #3b82f6)" />}
-        {!HIDE_SHORTCUTS && shortcut && (
-          <span style={{ fontSize: 11, color: 'var(--editor-text-muted, #9ca3af)', opacity: 0.8 }}>
-            {/* 与按钮提示共用平台转换，Mac 下显示 Cmd / Option。 */}
-            {formatShortcut(shortcut)}
-          </span>
-        )}
+        <ShortcutBadge shortcut={shortcut} />
         {hasSubmenu && (
           <ChevronRight
             className="nb-toolbar-submenu-arrow"

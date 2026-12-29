@@ -396,10 +396,7 @@
   min-width: 16px;
   margin-right: 3px;
   padding: 0 4px;
-  border: 1px solid var(--editor-border);
   border-radius: 3px;
-  background: var(--editor-bg);
-  font-family: var(--mono-font-family);
   font-size: 10.5px;
   line-height: 16px;
   text-align: center;

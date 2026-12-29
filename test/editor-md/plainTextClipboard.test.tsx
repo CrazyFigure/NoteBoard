@@ -98,7 +98,7 @@ async function renderMenu(editor: Editor) {
   const button = buttons.find((item) => item.textContent?.startsWith('纯文本复制'))!;
   expect(button).toBeTruthy();
   // 菜单项带上快捷键提示（测试环境按 Windows 显示）
-  expect(button.textContent).toBe('纯文本复制 (Ctrl+Shift+C)');
+  expect(button.querySelector('kbd.nb-shortcut-kbd')?.textContent).toBe('Ctrl+Shift+C');
   expect(buttons[buttons.indexOf(button) - 1].textContent).toContain(editor.isEditable ? '粘贴' : '复制');
   expect(host.textContent).not.toContain('纯文本粘贴');
   return { button, onClose };
@@ -206,8 +206,8 @@ describe('复制格式为纯文本时的右键菜单', () => {
     const root = createRoot(host);
     roots.push({ root, host });
     await act(async () => root.render(<EditorContextMenu editor={editor} position={{ x: 10, y: 50 }} hasSelection onClose={vi.fn()} />));
-    const button = Array.from(host.querySelectorAll('button')).find((item) => item.textContent === '带格式复制 (Ctrl+Shift+C)')!;
-    expect(button).toBeTruthy();
+    const button = Array.from(host.querySelectorAll('button')).find((item) => item.textContent?.startsWith('带格式复制'))!;
+    expect(button.querySelector('kbd.nb-shortcut-kbd')?.textContent).toBe('Ctrl+Shift+C');
     expect(host.textContent).not.toContain('纯文本复制');
     await act(async () => button.click());
     expect(writeText).toHaveBeenCalledWith('**正文**');

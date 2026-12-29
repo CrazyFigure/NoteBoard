@@ -252,7 +252,7 @@ export function DiagramFullscreenModal({
         <span style={{ fontWeight: 600, color: 'var(--editor-text, #1e293b)' }}>{title}</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <Tooltip content={formatShortcut('缩小（Ctrl+滚轮）')} side="bottom" sideOffset={4}>
+            <Tooltip content="缩小" shortcut="Ctrl+滚轮" side="bottom" sideOffset={4}>
               <button
                 type="button"
                 className="nb-editor-icon-btn"
@@ -274,7 +274,7 @@ export function DiagramFullscreenModal({
             >
               {Math.round(zoom * 100)}%
             </span>
-            <Tooltip content={formatShortcut('放大（Ctrl+滚轮）')} side="bottom" sideOffset={4}>
+            <Tooltip content="放大" shortcut="Ctrl+滚轮" side="bottom" sideOffset={4}>
               <button
                 type="button"
                 className="nb-editor-icon-btn"

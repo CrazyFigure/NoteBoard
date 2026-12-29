@@ -1,6 +1,9 @@
 // NoteBoard 编辑器顶部操作栏与辅助工具单元测试
 
 import { describe, it, expect, beforeEach } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ToolbarDropdownItem } from '../../src/features/toolbar/ToolbarComponents';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { visibleToolCount } from '../../src/features/toolbar/MarkdownToolbarOverflow';
@@ -35,6 +38,16 @@ if (typeof Range !== 'undefined') {
 }
 
 describe('顶部操作栏与工具单元测试 (Toolbar & Ops)', () => {
+  // 标题与 JSON 子菜单共用菜单项，选中标记不能替代快捷键标签。
+  it.each([
+    { label: '正文段落', shortcut: 'Ctrl+Alt+0', active: true },
+    { label: '格式化全文 (2 空格缩进)', shortcut: 'Shift+Alt+F', active: false },
+  ])('$label 的快捷键使用主题色行内样式', (props) => {
+    const host = document.createElement('div');
+    host.innerHTML = renderToStaticMarkup(createElement(ToolbarDropdownItem, props));
+    expect(host.querySelector('kbd.nb-shortcut-kbd')?.textContent).toBe(props.shortcut);
+  });
+
   describe('layoutStore 操作栏可见性状态', () => {
     beforeEach(() => {
       useLayoutStore.setState({ editorToolbarVisible: true, boardPresentationMode: false });

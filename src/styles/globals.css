@@ -3886,8 +3886,10 @@ button:not(:disabled) {
   color: var(--accent-strong);
 }
 
-/* 设置页「快捷键一览」的行内快捷键胶囊：沿用浅主题色与 11px 尺寸 */
-.nb-shortcut-kbd {
+/* 菜单、设置和操作提示共用主题色，紧凑区域沿用各自的尺寸 */
+.nb-shortcut-kbd,
+.nb-prompt-hint kbd,
+.nb-ls-footer kbd {
   display: inline-block;
   flex-shrink: 0;
   white-space: nowrap;
@@ -3901,9 +3903,14 @@ button:not(:disabled) {
   line-height: 1.4;
 }
 
+/* 右键菜单的键名与左侧文案保留间距。 */
+button > .nb-shortcut-kbd:where(:not(:first-child)) {
+  margin-left: 12px;
+}
+
 /* 墨夜深色主题下适当提亮快捷键文字与浅底透明度，确保黑底上柔和可读 */
 :root[data-theme="mo-ye"] .nb-code-badge.is-accent,
-:root[data-theme="mo-ye"] .nb-shortcut-kbd,
+:root[data-theme="mo-ye"] :is(.nb-shortcut-kbd, .nb-prompt-hint kbd, .nb-ls-footer kbd),
 :root[data-theme="mo-ye"] .nb-tooltip-kbd {
   border-color: rgba(var(--accent-strong-rgb), 0.30);
   background: rgba(var(--accent-strong-rgb), 0.13);
@@ -6033,13 +6040,8 @@ button.nb-callout-icon:active {
 }
 
 .nb-prompt-hint kbd {
-  display: inline-block;
   padding: 0 5px;
-  border: 1px solid var(--editor-border);
   border-bottom-width: 2px;
-  border-radius: 4px;
-  background: var(--editor-surface);
-  font-family: inherit;
   font-size: 10.5px;
   line-height: 16px;
 }

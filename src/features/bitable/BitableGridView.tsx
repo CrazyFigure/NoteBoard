@@ -3351,7 +3351,7 @@ export function BitableGridView({
               key: 'copy',
               icon: <Copy size={13} color="var(--editor-text-muted, #64748b)" />,
               label: '复制',
-              shortcut: formatShortcut('Ctrl+C'),
+              shortcut: 'Ctrl+C',
               onSelect: () => {
                 const payload = buildClipboardPayload();
                 if (payload !== null) {
@@ -3371,7 +3371,7 @@ export function BitableGridView({
               key: 'cut',
               icon: <Scissors size={13} color="var(--editor-text-muted, #64748b)" />,
               label: '剪切',
-              shortcut: formatShortcut('Ctrl+X'),
+              shortcut: 'Ctrl+X',
               onSelect: () => {
                 const payload = buildClipboardPayload();
                 if (payload !== null) {
@@ -3387,7 +3387,7 @@ export function BitableGridView({
               key: 'paste',
               icon: <Clipboard size={13} color="var(--editor-text-muted, #64748b)" />,
               label: '粘贴',
-              shortcut: formatShortcut('Ctrl+V'),
+              shortcut: 'Ctrl+V',
               onSelect: async () => {
                 try {
                   if (navigator.clipboard?.readText) {
