@@ -4,12 +4,19 @@ import { IS_MOBILE_UI } from '../../core/platform';
 // 严格遵循 Hover、Active、Pressed 状态反馈与主题 Token
 
 import React, { useState, useEffect, useRef, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight, Check } from 'lucide-react';
+import { createLucideIcon, ChevronDown, ChevronRight, Check } from 'lucide-react';
 import { Tooltip } from '../../components/Tooltip';
 import { isTouchInteraction } from '../../core/inputModality';
 import { ShortcutBadge } from '../../components/ShortcutBadge';
 import { useViewportClamp } from '../../components/useViewportClamp';
 import { CustomColorSection } from '../../components/colorPicker/CustomColorPicker';
+
+// 文档右下角留出放大镜的位置，沿用工具栏的尺寸与主题色。
+export const DocumentSearch = createLucideIcon('DocumentSearch', [
+  ['path', { d: 'M8 21H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v6M8 7h7M8 12h2', key: 'page' }],
+  ['circle', { cx: '16', cy: '17', r: '3.5', key: 'lens' }],
+  ['path', { d: 'm18.5 19.5 2.5 2.5', key: 'handle' }],
+]);
 
 // ── 基础工具栏按钮 ──
 

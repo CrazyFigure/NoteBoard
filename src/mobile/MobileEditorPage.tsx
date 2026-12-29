@@ -7,7 +7,7 @@ import { useState, type ReactNode } from 'react';
 import type { Editor } from '@tiptap/core';
 import {
   BookOpen,
-  BookOpenText,
+  Keyboard,
   Code2,
   Eye,
   FileOutput,
@@ -25,6 +25,7 @@ import { emit } from '../core/emitter';
 import { getExplorerFileIcon } from '../features/explorer/fileIcons';
 import { OutlinePanel } from '../features/outline/OutlinePanel';
 import { SearchReplaceBar } from '../features/search/SearchReplaceBar';
+import { DocumentSearch } from '../features/toolbar/ToolbarComponents';
 import SyntaxGuide from '../features/toolbar/SyntaxGuide';
 import { MarkdownToolbar } from '../features/toolbar/MarkdownToolbar';
 import { CodeToolbar } from '../features/toolbar/CodeToolbar';
@@ -97,7 +98,7 @@ export function MobileEditorPage({ activeTab, activeEditor, getMarkdownEditorRea
 
   const moreActions: SheetAction[] = [];
   if (activeTab) {
-    const searchAction = { key: 'search', label: '查找与替换', icon: <Search size={18} />, onSelect: openSearch };
+    const searchAction = { key: 'search', label: '查找与替换', icon: isMarkdown ? <DocumentSearch size={18} /> : <Search size={18} />, onSelect: openSearch };
     if (isMarkdown) {
       moreActions.push({ key: 'outline', label: '大纲', icon: <ListTree size={18} />, onSelect: () => setOutlineOpen(true) });
       moreActions.push({
@@ -107,7 +108,7 @@ export function MobileEditorPage({ activeTab, activeEditor, getMarkdownEditorRea
         onSelect: () => emit('toggle-md-view-mode', { key: activeTab.key }),
       });
       if (supportsSearch) moreActions.push(searchAction);
-      moreActions.push({ key: 'syntax', label: 'Markdown 常用语法', icon: <BookOpenText size={18} />, onSelect: () => setGuideOpen(true) });
+      moreActions.push({ key: 'syntax', label: 'Markdown 常用语法', icon: <Keyboard size={18} />, onSelect: () => setGuideOpen(true) });
       moreActions.push({
         key: 'export-markdown',
         label: '导出 Markdown（带附件）',

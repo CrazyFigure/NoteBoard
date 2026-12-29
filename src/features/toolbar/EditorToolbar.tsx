@@ -6,13 +6,13 @@ import React, { lazy, Suspense } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { getEditorCapabilities } from '../../core/editor/editorRegistry';
 import { useSearchStore } from '../../stores/searchStore';
-import { BookOpen, BookOpenText, Search, ChevronUp, History, PanelRight } from 'lucide-react';
+import { BookOpen, Keyboard, ChevronUp, History, PanelRight } from 'lucide-react';
 import type { Editor } from '@tiptap/core';
 import type { Tab } from '../../stores/windowStore';
 import { useLayoutStore } from '../../stores/layoutStore';
 import { CodeToolbar } from './CodeToolbar';
 import { FloatingExpandHandle } from './FloatingExpandHandle';
-import { ToolbarButton, ToolbarDivider, ToolbarDropdownItem } from './ToolbarComponents';
+import { DocumentSearch, ToolbarButton, ToolbarDivider, ToolbarDropdownItem } from './ToolbarComponents';
 import { requestReadingMode } from '../reading/readingMode';
 import { openVersionHistory } from '../versionHistory/versionHistoryStore';
 
@@ -112,8 +112,8 @@ export function EditorToolbar({ activeTab, activeEditor }: EditorToolbarProps) {
           editor={activeEditor}
           trailingActions={!compactMode && (
             <>
-              <ToolbarButton icon={<Search size={15} />} title="查找" shortcut="Ctrl+F" onClick={findText} />
-              <ToolbarButton icon={<BookOpenText size={15} />} title="Markdown 常用语法" onClick={() => setGuideOpen(true)} />
+              <ToolbarButton icon={<DocumentSearch size={15} />} title="查找" shortcut="Ctrl+F" onClick={findText} />
+              <ToolbarButton icon={<Keyboard size={15} />} title="Markdown 常用语法" onClick={() => setGuideOpen(true)} />
               <Suspense fallback={null}><MarkdownExportMenu tab={activeTab} editor={activeEditor} /></Suspense>
               {viewActions}
             </>
@@ -121,8 +121,8 @@ export function EditorToolbar({ activeTab, activeEditor }: EditorToolbarProps) {
           viewMode={activeTab.viewMode}
           compact={compactMode}
           moreItems={compactMode && <>
-            <ToolbarDropdownItem icon={<Search size={14} />} label="查找" shortcut="Ctrl+F" onClick={findText} />
-            <ToolbarDropdownItem icon={<BookOpenText size={14} />} label="Markdown 常用语法" onClick={() => setGuideOpen(true)} />
+            <ToolbarDropdownItem icon={<DocumentSearch size={14} />} label="查找" shortcut="Ctrl+F" onClick={findText} />
+            <ToolbarDropdownItem icon={<Keyboard size={14} />} label="Markdown 常用语法" onClick={() => setGuideOpen(true)} />
             {compactMoreItems}
           </>}
         />
