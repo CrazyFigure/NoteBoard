@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 /// v3 移除 Markdown 回车互换设置；旧字段由反序列化忽略，迁移保存时从文件清除。
-pub const CURRENT_SCHEMA_VERSION: u32 = 3;
+/// v4 首次加载时将低于 26px 的文件树条目行高提高到 26px。
+pub const CURRENT_SCHEMA_VERSION: u32 = 4;
 
 // 应用数据目录统一由 app_dirs 提供（兼容 Windows 安装版、免安装版及其他端的平台目录）。
 pub(crate) fn app_data_dir() -> PathBuf {
@@ -180,7 +181,7 @@ impl Default for TypographySettings {
             explorer_font_family: String::new(),
             explorer_font_family_zh: String::new(),
             explorer_font_size: 13,
-            explorer_line_height: 24,
+            explorer_line_height: default_explorer_line_height(),
             ui_font_family: String::new(),
             ui_font_family_zh: String::new(),
             ui_font_size: 13,
@@ -506,7 +507,7 @@ fn default_line_height() -> f64 { 1.7 }
 fn default_paragraph_spacing() -> u32 { 14 }
 fn default_mono_line_height() -> f64 { 1.5 }
 fn default_explorer_font_size() -> u32 { 13 }
-fn default_explorer_line_height() -> u32 { 24 }
+fn default_explorer_line_height() -> u32 { 26 }
 fn default_ui_font_size() -> u32 { 13 }
 // 默认 Markdown 内容宽度：wide (92%)
 fn default_content_width() -> String { "wide".to_string() }
@@ -541,6 +542,10 @@ fn default_update_channel() -> String { "github".to_string() }
 pub(crate) fn migrate(settings: &mut Settings) -> bool {
     if settings.schema_version >= CURRENT_SCHEMA_VERSION {
         return false;
+    }
+    // 仅跨过 v4 时提高偏小的行高，后续版本升级保留用户调整。
+    if settings.schema_version < 4 {
+        settings.typography.explorer_line_height = settings.typography.explorer_line_height.max(26);
     }
     // 旧版设置读取后按当前结构写回，清除已移除的回车互换字段。
     settings.schema_version = CURRENT_SCHEMA_VERSION;
@@ -790,6 +795,27 @@ mod tests {
         assert!(restored.layout.auto_close_explorer);
     }
 
+    /// 只提高偏小的旧行高，用户改回旧默认值后重载仍应保留。
+    #[test]
+    fn explorer_height_migrates_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        assert_eq!(Settings::default().typography.explorer_line_height, 26);
+        for (old, expected) in [(24, 26), (26, 26), (32, 32)] {
+            let original = serde_json::json!({
+                "schemaVersion": 3, "typography": { "explorerLineHeight": old }
+            });
+            std::fs::write(&path, original.to_string()).unwrap();
+            let loaded = load_from_path(&path, false);
+            assert_eq!(loaded.typography.explorer_line_height, expected);
+            let mut saved: Settings = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            assert_eq!(saved.typography.explorer_line_height, expected);
+            saved.typography.explorer_line_height = 24;
+            std::fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+            assert_eq!(load_from_path(&path, false).typography.explorer_line_height, 24);
+        }
+    }
+
     /// 各旧版首次加载时清除回车互换字段，保留其他设置，且不递增 revision。
     #[test]
     fn legacy_settings_remove_swap_enter_keys() {
@@ -803,7 +829,7 @@ mod tests {
         ] {
             std::fs::write(&path, original).unwrap();
             let mut migrated = load_from_path(&path, false);
-            assert_eq!(migrated.schema_version, 3);
+            assert_eq!(migrated.schema_version, CURRENT_SCHEMA_VERSION);
             assert_eq!(migrated.revision, 7);
             assert_eq!(migrated.editor.tab_size, 8);
             let persisted: serde_json::Value =

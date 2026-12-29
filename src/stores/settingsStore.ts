@@ -61,7 +61,8 @@ export function getAutoSaveDelayMs(): number {
 }
 
 // v3 移除 Markdown 回车互换设置，旧版本保存的值一并清理。
-export const CURRENT_SETTINGS_SCHEMA_VERSION = 3;
+// v4 仅在升级时将低于 26px 的文件树条目行高提高到 26px。
+export const CURRENT_SETTINGS_SCHEMA_VERSION = 4;
 
 // 网页适配层复用同一套默认值，避免新部署和桌面端的设置模型逐渐分叉。
 export const DEFAULT_SETTINGS: Settings = {
@@ -90,7 +91,7 @@ export const DEFAULT_SETTINGS: Settings = {
     explorerFontFamily: '',
     explorerFontFamilyZh: '',
     explorerFontSize: 13,
-    explorerLineHeight: 24,
+    explorerLineHeight: 26,
     uiFontFamily: '',
     uiFontFamilyZh: '',
     uiFontSize: 13,
@@ -241,7 +242,7 @@ interface SettingsStore {
   _applyRemoteUpdate: (s: Settings) => void;
 }
 
-/** 清理旧版设置中的回车互换字段，保留其余编辑器设置。 */
+/** 清理旧版回车互换字段，并一次性迁移文件树行高。 */
 export function migrateSettings(input: Settings): { settings: Settings; migrated: boolean } {
   const version = typeof input.schemaVersion === 'number' ? input.schemaVersion : 1;
   if (version >= CURRENT_SETTINGS_SCHEMA_VERSION && !Object.hasOwn(input.editor, 'swapEnterKeys')) {
@@ -249,8 +250,12 @@ export function migrateSettings(input: Settings): { settings: Settings; migrated
   }
   const editor: EditorSettings & { swapEnterKeys?: unknown } = { ...input.editor };
   delete editor.swapEnterKeys;
+  // 只在跨过 v4 时提高偏小的行高，之后允许用户自行调低。
+  const typography = version < 4 && (input.typography.explorerLineHeight ?? 0) < 26
+    ? { ...input.typography, explorerLineHeight: 26 }
+    : input.typography;
   return {
-    settings: { ...input, schemaVersion: Math.max(version, CURRENT_SETTINGS_SCHEMA_VERSION), editor },
+    settings: { ...input, schemaVersion: Math.max(version, CURRENT_SETTINGS_SCHEMA_VERSION), editor, typography },
     migrated: true,
   };
 }

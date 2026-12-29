@@ -25,6 +25,27 @@ function legacySettings(version: number | undefined, swapEnterKeys: boolean): Se
   return settings;
 }
 
+describe('文件树条目行高迁移', () => {
+  it.each([[22, 26], [25, 26], [26, 26], [32, 32], [undefined, 26]])(
+    '旧行高 %s 首次升级为 %s，之后允许调低',
+    (old, expected) => {
+      expect(DEFAULT_SETTINGS.typography.explorerLineHeight).toBe(26);
+      const legacy = structuredClone(DEFAULT_SETTINGS);
+      legacy.schemaVersion = 3;
+      legacy.typography.explorerLineHeight = old;
+      const { settings } = migrateSettings(legacy);
+      expect(settings.typography).toEqual({ ...legacy.typography, explorerLineHeight: expected });
+      // 验证文件树实际使用的 CSS 变量随迁移和后续修改同步。
+      applyTheme.applyTypography(settings.typography);
+      expect(document.documentElement.style.getPropertyValue('--explorer-item-height')).toBe(`${expected}px`);
+      settings.typography.explorerLineHeight = 24;
+      expect(migrateSettings(settings)).toEqual({ settings, migrated: false });
+      applyTheme.applyTypography(settings.typography);
+      expect(document.documentElement.style.getPropertyValue('--explorer-item-height')).toBe('24px');
+    },
+  );
+});
+
 describe('移除旧版回车互换设置', () => {
   afterEach(() => {
     useSettingsStore.setState({ settings: structuredClone(DEFAULT_SETTINGS), initialized: false });
@@ -39,7 +60,7 @@ describe('移除旧版回车互换设置', () => {
   it.each([[1, false], [2, true], [undefined, false]] as const)('版本 %s 清理旧回车互换字段，原值为 %s', (version, swapped) => {
     const result = migrateSettings(legacySettings(version, swapped));
     expect(result.migrated).toBe(true);
-    expect(result.settings.schemaVersion).toBe(3);
+    expect(result.settings.schemaVersion).toBe(CURRENT_SETTINGS_SCHEMA_VERSION);
     expect(result.settings.editor).not.toHaveProperty('swapEnterKeys');
     expect(result.settings.editor.tabSize).toBe(8);
     expect(migrateSettings(result.settings)).toEqual({ settings: result.settings, migrated: false });

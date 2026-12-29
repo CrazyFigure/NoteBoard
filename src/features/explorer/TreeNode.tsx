@@ -95,7 +95,7 @@ function LoadMoreNode({ depth, sentinelPath }: { depth: number; sentinelPath: st
       role="button"
       tabIndex={0}
       style={{
-        height: 'var(--explorer-item-height, 24px)',
+        height: 'var(--explorer-item-height, 26px)',
         display: 'flex',
         alignItems: 'center',
         paddingLeft: depth * 12 + 8 + 16,
@@ -142,8 +142,8 @@ function SyncTrashNode({ depth, path }: { depth: number; path: string }) {
         <div
           tabIndex={0}
           style={{
-            height: 'var(--explorer-item-height, 24px)',
-            minHeight: 'var(--explorer-item-height, 24px)',
+            height: 'var(--explorer-item-height, 26px)',
+            minHeight: 'var(--explorer-item-height, 26px)',
             display: 'flex',
             alignItems: 'center',
             gap: 4,
@@ -335,8 +335,8 @@ const TreeNodeImpl = memo(function TreeNodeImpl({
 
   // 树节点行样式（通过 CSS 变量动态响应排版设置与 Ctrl+滚轮缩放）
   const rowStyle: React.CSSProperties = {
-    height: 'var(--explorer-item-height, 24px)',
-    minHeight: 'var(--explorer-item-height, 24px)',
+    height: 'var(--explorer-item-height, 26px)',
+    minHeight: 'var(--explorer-item-height, 26px)',
     display: 'flex',
     alignItems: 'center',
     gap: 4,
@@ -597,7 +597,7 @@ const TreeNodeImpl = memo(function TreeNodeImpl({
                 background: 'var(--editor-surface)',
                 color: 'var(--editor-text)',
                 outline: 'none',
-                height: 'calc(var(--explorer-item-height, 24px) - 6px)',
+                height: 'calc(var(--explorer-item-height, 26px) - 6px)',
                 minWidth: 60,
                 boxSizing: 'border-box',
               }}

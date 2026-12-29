@@ -256,7 +256,7 @@ const DEFAULT_TYPOGRAPHY: TypographySettings = {
   explorerFontFamily: '',
   explorerFontFamilyZh: '',
   explorerFontSize: 13,
-  explorerLineHeight: 24,
+  explorerLineHeight: 26,
   uiFontFamily: '',
   uiFontFamilyZh: '',
   uiFontSize: 13,
@@ -303,7 +303,7 @@ export function applyTypography(t: Partial<TypographySettings>): void {
   );
   root.style.setProperty('--explorer-font-family', explorerFontFamilyCss);
   root.style.setProperty('--explorer-font-size', `${merged.explorerFontSize ?? 13}px`);
-  root.style.setProperty('--explorer-item-height', `${merged.explorerLineHeight ?? 24}px`);
+  root.style.setProperty('--explorer-item-height', `${merged.explorerLineHeight ?? 26}px`);
 
   // 4. 软件全局界面 UI 排版（包括设置弹窗、提示、标题栏与状态栏等）
   const uiFontFamilyCss = formatFontFamily(merged.uiFontFamily, merged.uiFontFamilyZh, 'sans-serif');

@@ -254,7 +254,7 @@ input[type="checkbox"]:not(.nb-raw-checkbox):focus-visible {
   --mono-padding-x: 24px;
   --explorer-font-family: var(--ui-font-family);
   --explorer-font-size: 13px;
-  --explorer-item-height: 24px;
+  --explorer-item-height: 26px;
 
   /* 控件边框：按钮等可点击控件比分隔线更需要清晰轮廓，
    * 在通用边框色中混入弱化文字色加深一档，自动适配各主题色调 */
