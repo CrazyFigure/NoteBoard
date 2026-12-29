@@ -1299,11 +1299,11 @@ function SlashMenu({
                   </div>
                 </div>
 
-                {/* 快捷斜杠触发命令优雅 Badge */}
+                {/* 主菜单和子菜单的斜杠触发词统一使用 12px。 */}
                 {!HIDE_SHORTCUTS && item.shortcutHint && (
                   <span
                     style={{
-                      fontSize: 10.5,
+                      fontSize: 12,
                       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
                       padding: '2px 6px',
                       borderRadius: 4,
@@ -1517,7 +1517,7 @@ function SlashMenu({
                   {subLeaf.shortcutHint && (
                     <span
                       style={{
-                        fontSize: 10,
+                        fontSize: 12,
                         fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
                         padding: '1px 5px',
                         borderRadius: 3,
