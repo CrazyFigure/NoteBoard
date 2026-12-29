@@ -1,5 +1,24 @@
 [
   {
+    "version": "0.9.19",
+    "date": "2026-12-29",
+    "sections": [
+      {
+        "title": "新增",
+        "items": [
+          "🔍 Markdown 工具栏新增查找与常用语法速查入口并更新图标。",
+          "✨ Markdown 编辑下划线或删除线时，连续输入两个空格即可退出格式。"
+        ]
+      },
+      {
+        "title": "修复",
+        "items": [
+          "⌨️ 修复 Markdown 行内格式快捷键（删除线 Ctrl+Shift+X 与下划线 Ctrl+U）。"
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.9.18",
     "date": "2026-12-29",
     "sections": [
