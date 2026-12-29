@@ -209,17 +209,10 @@ describe('Markdown 文档的列表首项退格', () => {
     ['blockquote', '> - [ ] \n> - [ ] hhh\n> - [x] ash idew', '>\n>\n> - [ ] hhh\n> - [x] ash idew'],
   ])('%s 的首个空项变成同层正文，源码往返保留空段', (type, source, saved) => {
     // 挂载文档解析核心和退格扩展，通过视图触发真实按键链及撤销/重做。
-    const editor = new Editor({
-      extensions: [...buildCoreExtensions(), ListEmptyItemBackspaceFix.configure({ preserveLeadingParagraph: true })],
-      editorProps: { handleScrollToSelection: () => true },
-    });
-    editors.push(editor);
-    expect(parseMarkdown(editor, source)).toBe(true);
+    const editor = createMarkdownEditor(source);
     expect(selectFirstEmptyListItem(editor)).toBe(true);
     const before = editor.state.doc;
-    const event = new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true });
-    editor.view.dom.dispatchEvent(event);
-    expect(event.defaultPrevented).toBe(true);
+    pressKey(editor, 'Backspace');
 
     const container = type === 'blockquote' ? editor.state.doc.firstChild! : editor.state.doc;
     const { $from } = editor.state.selection;
@@ -239,5 +232,82 @@ describe('Markdown 文档的列表首项退格', () => {
     expect(reopened.firstChild?.content.size).toBe(0);
     expect(reopened.child(1).type.name).toBe(type === 'blockquote' ? 'taskList' : type);
     expect(serializeMarkdown(editor)).toBe(saved);
+  });
+});
+
+/** 通过实际键盘事件检查段落消失后两侧列表的结构。 */
+function pressKey(editor: Editor, key: string) {
+  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+  editor.view.dom.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(true);
+}
+
+/** 使用实际 Markdown 解析、列表及退格扩展，跳过 jsdom 不支持的光标滚动。 */
+function createMarkdownEditor(source: string) {
+  const editor = new Editor({
+    extensions: [...buildCoreExtensions(), ListEmptyItemBackspaceFix.configure({ preserveLeadingParagraph: true })],
+    editorProps: { handleScrollToSelection: () => true },
+  });
+  editors.push(editor);
+  expect(parseMarkdown(editor, source)).toBe(true);
+  return editor;
+}
+
+describe('可视化模式删除列表间的段落边界', () => {
+  it.each([
+    ['无序', '- 远程控制\n- 桌面管理：~~UU加速器~~。\n- 文件搜索'],
+    ['有序', '3. 远程控制\n4. 桌面管理：~~UU加速器~~。\n5. 文件搜索'],
+    ['任务', '- [ ] 远程控制\n- [x] 桌面管理：~~UU加速器~~。\n- [x] 文件搜索'],
+    ['引用', '> - 远程控制\n> - 桌面管理：~~UU加速器~~。\n> - 文件搜索'],
+    ['宽松', '- 远程控制\n\n- 桌面管理：~~UU加速器~~。\n\n- 文件搜索'],
+  ])('%s列表拆分后两次退格恢复原文、格式和光标', (_, source) => {
+    const editor = createMarkdownEditor(source);
+    const saved = serializeMarkdown(editor);
+    expect(selectTextStart(editor, 'UU加速器')).toBe(true);
+    const cursor = editor.state.selection.from;
+    pressKey(editor, 'Enter');
+    pressKey(editor, 'Backspace');
+    const container = () => source.startsWith('>') ? editor.state.doc.firstChild! : editor.state.doc;
+    expect(container().child(1).type.name).toBe('paragraph');
+    pressKey(editor, 'Backspace');
+    expect(serializeMarkdown(editor)).toBe(saved);
+    expect(container().firstChild?.childCount).toBe(3);
+    expect(editor.state.selection.from).toBe(cursor);
+  });
+
+  it('删除空段后列表接续，撤销和重做同步恢复分隔段与列表', () => {
+    const editor = createEditor('<ul><li>甲</li></ul><p></p><ul><li>乙<ul><li>子项</li></ul></li></ul>');
+    // 定位时编辑器会自动补文末辅助段，撤销应回到定位后的文档。
+    editor.commands.setTextSelection(editor.state.doc.firstChild!.nodeSize + 1);
+    const before = editor.state.doc;
+    expect(pressBackspace(editor)).toBe(true);
+    const after = editor.state.doc;
+    expect(after.firstChild?.childCount).toBe(2);
+    expect(after.firstChild?.lastChild?.lastChild?.textContent).toBe('子项');
+    expect(editor.commands.undo()).toBe(true);
+    expect(editor.state.doc.eq(before)).toBe(true);
+    expect(editor.commands.redo()).toBe(true);
+    expect(editor.state.doc.eq(after)).toBe(true);
+  });
+
+  it.each([
+    '- 甲\n\n正文\n\n1. 乙',
+    '1. 甲\n\n正文\n\n9. 乙',
+    '- 甲\n\n正文\n\n- 乙\n\n- 丙',
+  ])('不同类型、独立编号或间距的列表保持分开 %s', (source) => {
+    const editor = createMarkdownEditor(source);
+    expect(selectTextStart(editor, '正文')).toBe(true);
+    const right = editor.state.doc.child(2);
+    pressKey(editor, 'Backspace');
+    expect(editor.state.doc.firstChild?.textContent).toBe('甲正文');
+    expect(editor.state.doc.child(1).eq(right)).toBe(true);
+  });
+
+  it('反向 Delete 保持将段落转为独立列表项的行为', () => {
+    const editor = createMarkdownEditor('- 桌面管理：\n\nUU加速器\n\n- 文件搜索');
+    expect(selectTextStart(editor, '桌面管理：')).toBe(true);
+    editor.commands.setTextSelection(editor.state.selection.from + '桌面管理：'.length);
+    pressKey(editor, 'Delete');
+    expect(serializeMarkdown(editor)).toBe('- 桌面管理：\n- UU加速器\n- 文件搜索');
   });
 });

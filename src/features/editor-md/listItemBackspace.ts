@@ -12,7 +12,9 @@
 
 import { Extension, type Editor } from '@tiptap/core';
 import { liftListItem } from '@tiptap/pm/schema-list';
-import { Selection, type EditorState, type Transaction } from '@tiptap/pm/state';
+import { Selection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
+import { canJoin } from '@tiptap/pm/transform';
+import { SPACING_LIST_TYPES } from './markdownListSpacing';
 import type { Node as ProseMirrorNode, ResolvedPos } from '@tiptap/pm/model';
 
 /** 参与修复的列表项节点名：无序/有序列表为 listItem，任务列表为 taskItem */
@@ -101,6 +103,38 @@ export function removeEmptyListItem(
   return true;
 }
 
+/**
+ * 列表中间项退出列表后会形成「列表、正文、列表」。内置退格只接回正文，
+ * 留下两个列表和额外的 Markdown 空行。一次事务内接回行内内容并合并同层列表。
+ */
+function reconnectLists(editor: Editor): boolean {
+  const { state } = editor;
+  const $cursor = state.selection instanceof TextSelection ? state.selection.$cursor : null;
+  if (!$cursor || $cursor.parentOffset !== 0 || $cursor.parent.type.name !== 'paragraph') return false;
+
+  const from = $cursor.before();
+  const to = $cursor.after();
+  const left = state.doc.resolve(from).nodeBefore;
+  const right = state.doc.resolve(to).nodeAfter;
+  if (!left || !right || !SPACING_LIST_TYPES.includes(left.type.name) || left.type !== right.type) return false;
+  // 保留不同间距、编号样式或独立起始编号的列表。拆分产生的两段沿用同一个起始编号。
+  if (left.attrs.spacing !== right.attrs.spacing || left.attrs.type !== right.attrs.type) return false;
+  if (left.type.name === 'orderedList' && right.attrs.start !== left.attrs.start
+    && right.attrs.start !== left.attrs.start + left.childCount) return false;
+
+  // 只连接前一个同级项末尾的正文，末尾带子列表或代码块时交回原按键逻辑。
+  const paragraph = left.lastChild?.lastChild;
+  if (!paragraph || paragraph.type !== $cursor.parent.type || !paragraph.canAppend($cursor.parent)) return false;
+  // 从列表末尾回退列表、列表项和段落三个结束标记，光标停在接缝处。
+  const end = from - 3;
+  const tr = state.tr.delete(from, to);
+  if (!canJoin(tr.doc, from)) return false;
+  tr.join(from).insert(end, $cursor.parent.content);
+  tr.setSelection(TextSelection.create(tr.doc, end));
+  editor.view.dispatch(tr.scrollIntoView());
+  return true;
+}
+
 export const ListEmptyItemBackspaceFix = Extension.create<{ preserveLeadingParagraph: boolean }>({
   name: 'listEmptyItemBackspaceFix',
   // 必须高于内置 listKeymap，否则它的 Backspace 会先执行 liftListItem 把层级改乱
@@ -115,7 +149,7 @@ export const ListEmptyItemBackspaceFix = Extension.create<{ preserveLeadingParag
     const run = ({ editor }: { editor: Editor }) =>
       removeEmptyListItem(editor.state, (tr) => editor.view.dispatch(tr), preserveLeadingParagraph);
     return {
-      Backspace: run,
+      Backspace: ({ editor }) => run({ editor }) || reconnectLists(editor),
       // 与内置 listKeymap 保持一致的按键覆盖范围（Windows 为 Ctrl+Backspace）
       'Mod-Backspace': run,
     };
