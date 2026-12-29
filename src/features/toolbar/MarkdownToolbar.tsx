@@ -48,6 +48,7 @@ import {
   Ellipsis,
   Network,
 } from 'lucide-react';
+import { MarkdownToolbarOverflow } from './MarkdownToolbarOverflow';
 import { createDefaultMindmapCode } from '../editor-md/mindmapBlockDefault';
 import {
   ToolbarButton,
@@ -130,6 +131,8 @@ interface MarkdownToolbarProps {
   wrap?: boolean;
   /** 极窄模式：只保留常用按钮且仅显示图标，其余收进「更多」菜单 */
   compact?: boolean;
+  /** 桌面主编辑区右侧可收纳的视图操作 */
+  trailingActions?: React.ReactNode;
   /** 极窄模式「更多」菜单末尾追加的条目（如历史记录） */
   moreItems?: React.ReactNode;
 }
@@ -152,6 +155,7 @@ export function MarkdownToolbar({
   onOpenLink,
   wrap,
   compact = false,
+  trailingActions,
   moreItems,
 }: MarkdownToolbarProps) {
   // 保证获取到最新的 TipTap editor 实例
@@ -772,18 +776,8 @@ export function MarkdownToolbar({
     }
   };
 
-  return (
-    <div
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 2,
-        overflow: 'visible',
-        flex: 1,
-        flexWrap: wrap ? 'wrap' : undefined,
-        rowGap: wrap ? 2 : undefined,
-      }}
-    >
+  const tools = (
+    <>
       {/* ── 历史操作组 ── */}
       <ToolbarButton
         icon={<Undo2 size={15} strokeWidth={2.2} />}
@@ -1322,6 +1316,27 @@ export function MarkdownToolbar({
           )}
         </ToolbarDropdown>
       )}
+    </>
+  );
+
+  // 嵌入式工具栏和极窄模式继续使用原有换行或精简布局。
+  if (trailingActions) {
+    return <MarkdownToolbarOverflow actions={trailingActions}>{tools}</MarkdownToolbarOverflow>;
+  }
+
+  return (
+    <div
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 2,
+        overflow: 'visible',
+        flex: 1,
+        flexWrap: wrap ? 'wrap' : undefined,
+        rowGap: wrap ? 2 : undefined,
+      }}
+    >
+      {tools}
     </div>
   );
 }

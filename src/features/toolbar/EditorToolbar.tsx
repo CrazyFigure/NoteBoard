@@ -57,6 +57,23 @@ export function EditorToolbar({ activeTab, activeEditor }: EditorToolbarProps) {
     />
   ) : undefined;
 
+  // Markdown 把视图操作一并交给宽度计算，代码编辑器仍在右侧固定展示。
+  const viewActions = (
+    <>
+      <ToolbarButton
+        icon={<History size={15} strokeWidth={2.2} />}
+        title="历史记录"
+        shortcut="Ctrl+Alt+Z"
+        onClick={() => openVersionHistory(activeTab.key)}
+      />
+      <ToolbarButton
+        icon={<BookOpen size={15} strokeWidth={2.2} />}
+        title="沉浸阅读"
+        onClick={() => requestReadingMode(true)}
+      />
+    </>
+  );
+
   // 2. 操作栏处于展开状态：渲染顶层工具栏容器
   return (
     <div
@@ -82,6 +99,12 @@ export function EditorToolbar({ activeTab, activeEditor }: EditorToolbarProps) {
         <MarkdownToolbar
           docKey={activeTab.key}
           editor={activeEditor}
+          trailingActions={!compactMode && (
+            <>
+              <Suspense fallback={null}><MarkdownExportMenu tab={activeTab} editor={activeEditor} /></Suspense>
+              {viewActions}
+            </>
+          )}
           viewMode={activeTab.viewMode}
           compact={compactMode}
           moreItems={compactMoreItems}
@@ -96,17 +119,11 @@ export function EditorToolbar({ activeTab, activeEditor }: EditorToolbarProps) {
       ) : null}
       </Suspense>
 
-      {/* 右侧视图操作：导出（仅 Markdown）、右侧栏开关（仅 Markdown）、沉浸阅读（Markdown、代码与 Mermaid / PlantUML / 信息图）与收起按钮 */}
-      <div style={{ marginLeft: compactMode ? 2 : 8, display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+      {/* Markdown 右侧栏与沉浸阅读或三点相邻，沿用按钮间距，避免额外分组留白提前挤走左侧操作 */}
+      <div style={{ marginLeft: compactMode || activeTab.kind === 'markdown' ? 2 : 8, display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
         {!compactMode && (
           <>
-            {activeTab.kind === 'markdown' && <Suspense fallback={null}><MarkdownExportMenu tab={activeTab} editor={activeEditor} /></Suspense>}
-            <ToolbarButton
-              icon={<History size={15} strokeWidth={2.2} />}
-              title="历史记录"
-              shortcut="Ctrl+Alt+Z"
-              onClick={() => openVersionHistory(activeTab.key)}
-            />
+            {activeTab.kind === 'code' && viewActions}
             {/* 右侧栏开关（仅 Markdown 有右侧栏）：与右把手共用可见性，展开时以激活态显示 */}
             {activeTab.kind === 'markdown' && (
               <ToolbarButton
@@ -116,11 +133,6 @@ export function EditorToolbar({ activeTab, activeEditor }: EditorToolbarProps) {
                 onClick={toggleOutline}
               />
             )}
-            <ToolbarButton
-              icon={<BookOpen size={15} strokeWidth={2.2} />}
-              title="沉浸阅读"
-              onClick={() => requestReadingMode(true)}
-            />
           </>
         )}
         {!compactMode && <ToolbarDivider />}
