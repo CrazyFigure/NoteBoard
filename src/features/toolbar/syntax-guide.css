@@ -1,0 +1,65 @@
+/* 速查页独立滚动，标题和分类始终可用。 */
+.nb-syntax-guide {
+  --sg-accent: var(--accent-500, #2563eb);
+  --sg-tint: color-mix(in srgb, var(--sg-accent) 9%, transparent);
+  width: min(720px, 94vw);
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  margin: auto;
+  border: 1px solid var(--editor-border);
+  border-radius: 16px;
+  background: var(--editor-surface, var(--editor-bg));
+  color: var(--editor-text);
+  font: 14px/1.55 var(--ui-font-family, sans-serif);
+  box-shadow: 0 20px 70px #071a3933;
+}
+.nb-syntax-guide::backdrop { background: #0c172a55; backdrop-filter: blur(3px); }
+.nb-syntax-guide .sg-body { display: flex; flex-direction: column; height: min(482px, 90dvh); padding: 20px 24px; box-sizing: border-box; }
+.nb-syntax-guide header { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 650; }
+.nb-syntax-guide header > svg, .nb-syntax-guide .sg-link { color: var(--sg-accent); }
+.nb-syntax-guide button {
+  color: var(--editor-text-secondary);
+  background: transparent;
+  border: none;
+  border-radius: 7px;
+  padding: 7px 13px;
+  font: inherit;
+  cursor: pointer;
+}
+.nb-syntax-guide header button { display: grid; place-items: center; margin-left: auto; padding: 8px; }
+.nb-syntax-guide button:hover { background: var(--toolbar-hover, #8899aa20); }
+.nb-syntax-guide button:active { transform: scale(.96); }
+.nb-syntax-guide button:focus-visible { outline: 2px solid var(--sg-accent); outline-offset: -2px; }
+.nb-syntax-guide nav { display: flex; gap: 4px; margin: 15px 0; }
+.nb-syntax-guide button[aria-pressed="true"] { background: var(--sg-tint); color: var(--sg-accent); font-weight: 600; }
+.nb-syntax-guide .sg-scroll { overflow: auto; overscroll-behavior: contain; }
+.nb-syntax-guide .sg-row {
+  display: grid;
+  grid-template-columns: 1fr 2.2fr 1.5fr 1.35fr;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 12px;
+  border-bottom: 1px solid var(--editor-border);
+  overflow-wrap: anywhere;
+}
+.nb-syntax-guide .sg-row > span:last-child { text-align: right; }
+.nb-syntax-guide .sg-head { background: var(--toolbar-hover, #8899aa13); border: none; border-radius: 7px; padding-block: 8px; font-size: 12px; color: var(--editor-text-secondary); }
+.nb-syntax-guide code { white-space: pre-wrap; font-size: 13px; }
+.nb-syntax-guide span code, .nb-syntax-guide mark { border-radius: 4px; padding: 2px 5px; background: var(--sg-tint); color: inherit; }
+.nb-syntax-guide mark { background: #ffcc485c; }
+.nb-syntax-guide .sg-quote { border-left: 3px solid var(--sg-accent); padding-left: 8px; }
+.nb-syntax-guide table { border-collapse: collapse; font-size: 12px; }
+.nb-syntax-guide :is(td, th) { border: 1px solid var(--editor-border); padding: 3px 6px; }
+
+/* 手机隐藏键帽，横屏同样使用三列。 */
+.nb-syntax-guide .sg-row:has(> :last-child:nth-child(3)) { grid-template-columns: 1fr 1.65fr 1.25fr; }
+@media (max-width: 620px) {
+  .nb-syntax-guide .sg-body { padding: 12px; height: min(498px, 92dvh); }
+  .nb-syntax-guide header { font-size: 16px; }
+  .nb-syntax-guide nav { display: grid; grid-template-columns: repeat(2, 1fr); margin: 8px 0; }
+  .nb-syntax-guide button { font-size: 13px; padding: 11px 3px; }
+  .nb-syntax-guide .sg-row { font-size: 13px; gap: 6px; padding: 12px 3px; grid-template-columns: 1fr 1.65fr 1.25fr; }
+  .nb-syntax-guide .sg-row > :nth-child(4) { display: none; }
+  .nb-syntax-guide code { font-size: 12px; }
+}

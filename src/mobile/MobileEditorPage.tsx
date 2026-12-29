@@ -7,6 +7,7 @@ import { useState, type ReactNode } from 'react';
 import type { Editor } from '@tiptap/core';
 import {
   BookOpen,
+  BookOpenText,
   Code2,
   Eye,
   FileOutput,
@@ -24,6 +25,7 @@ import { emit } from '../core/emitter';
 import { getExplorerFileIcon } from '../features/explorer/fileIcons';
 import { OutlinePanel } from '../features/outline/OutlinePanel';
 import { SearchReplaceBar } from '../features/search/SearchReplaceBar';
+import SyntaxGuide from '../features/toolbar/SyntaxGuide';
 import { MarkdownToolbar } from '../features/toolbar/MarkdownToolbar';
 import { CodeToolbar } from '../features/toolbar/CodeToolbar';
 import { saveAs, saveDocument } from '../features/editor-code/orchestration/saveDocument';
@@ -64,6 +66,7 @@ export function MobileEditorPage({ activeTab, activeEditor, getMarkdownEditorRea
   const setPage = useMobileStore((s) => s.setPage);
   const page = useMobileStore((s) => s.page);
 
+  const [guideOpen, setGuideOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -94,6 +97,7 @@ export function MobileEditorPage({ activeTab, activeEditor, getMarkdownEditorRea
 
   const moreActions: SheetAction[] = [];
   if (activeTab) {
+    const searchAction = { key: 'search', label: '查找与替换', icon: <Search size={18} />, onSelect: openSearch };
     if (isMarkdown) {
       moreActions.push({ key: 'outline', label: '大纲', icon: <ListTree size={18} />, onSelect: () => setOutlineOpen(true) });
       moreActions.push({
@@ -102,6 +106,8 @@ export function MobileEditorPage({ activeTab, activeEditor, getMarkdownEditorRea
         icon: activeTab.viewMode === 'source' ? <Eye size={18} /> : <Code2 size={18} />,
         onSelect: () => emit('toggle-md-view-mode', { key: activeTab.key }),
       });
+      if (supportsSearch) moreActions.push(searchAction);
+      moreActions.push({ key: 'syntax', label: 'Markdown 常用语法', icon: <BookOpenText size={18} />, onSelect: () => setGuideOpen(true) });
       moreActions.push({
         key: 'export-markdown',
         label: '导出 Markdown（带附件）',
@@ -118,9 +124,7 @@ export function MobileEditorPage({ activeTab, activeEditor, getMarkdownEditorRea
     if (supportsReadingMode(activeTab)) {
       moreActions.push({ key: 'reading', label: '沉浸阅读', icon: <BookOpen size={18} />, onSelect: () => requestReadingMode(true) });
     }
-    if (supportsSearch) {
-      moreActions.push({ key: 'search', label: '查找与替换', icon: <Search size={18} />, onSelect: openSearch });
-    }
+    if (!isMarkdown && supportsSearch) moreActions.push(searchAction);
     if (activeTab.toolKind !== 'textdiff') {
       moreActions.push({ key: 'saveas', label: '另存为', icon: <FileOutput size={18} />, onSelect: () => void saveAs(activeTab.key, '') });
     }
@@ -189,6 +193,7 @@ export function MobileEditorPage({ activeTab, activeEditor, getMarkdownEditorRea
       {/* 底部格式栏：横向滚动；随键盘弹起贴住键盘上沿（interactive-widget=resizes-content） */}
       {formatBar && !isPresenting && <div className="nb-m-format-bar">{formatBar}</div>}
 
+      {guideOpen && <SyntaxGuide onClose={() => setGuideOpen(false)} />}
       <ActionSheet open={moreOpen} onClose={() => setMoreOpen(false)} title={activeTab?.displayName} actions={moreActions} />
 
       {/* 历史记录查看界面：覆盖整个编辑页（含顶栏），返回后回到编辑器 */}

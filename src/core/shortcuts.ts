@@ -156,9 +156,15 @@ export function shouldPreventBrowserDefault(e: KeyboardEvent): boolean {
 
 /** 初始化全局键盘监听 */
 export function initShortcuts(): () => void {
+  const isEditorUnderline = (e: KeyboardEvent) =>
+    (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'u' && !e.altKey && !e.shiftKey &&
+    e.target instanceof Element && e.target.closest('[data-md-inline-format]');
+  const preventSource = (e: KeyboardEvent) => {
+    if (isEditorUnderline(e)) e.preventDefault();
+  };
   const handler = (e: KeyboardEvent) => {
-    // 优先阻止浏览器默认行为
-    if (shouldPreventBrowserDefault(e)) {
+    // ProseMirror 和 CodeMirror 会跳过已取消的事件，Ctrl+U 留到冒泡阶段兜底。
+    if (shouldPreventBrowserDefault(e) && !isEditorUnderline(e)) {
       e.preventDefault();
     }
     if (suspended) return;
@@ -183,5 +189,9 @@ export function initShortcuts(): () => void {
   };
 
   window.addEventListener('keydown', handler, true);
-  return () => window.removeEventListener('keydown', handler, true);
+  window.addEventListener('keydown', preventSource);
+  return () => {
+    window.removeEventListener('keydown', handler, true);
+    window.removeEventListener('keydown', preventSource);
+  };
 }

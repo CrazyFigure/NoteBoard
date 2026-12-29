@@ -48,6 +48,7 @@ import {
   Ellipsis,
   Network,
 } from 'lucide-react';
+import { inlineKeys, toggleSourceMark } from '../editor-md/inlineFormat';
 import { MarkdownToolbarOverflow } from './MarkdownToolbarOverflow';
 import { createDefaultMindmapCode } from '../editor-md/mindmapBlockDefault';
 import {
@@ -250,31 +251,7 @@ export function MarkdownToolbar({
   // ── 文本样式快捷触发 ──
   const toggleMark = (mark: 'bold' | 'italic' | 'underline' | 'strike' | 'code') => {
     if (isSourceMode) {
-      const wrapMap: Record<string, string> = {
-        bold: '**',
-        italic: '*',
-        underline: '<u>$</u>',
-        strike: '~~',
-        code: '`',
-      };
-      const sym = wrapMap[mark];
-      executeSourceAction((view) => {
-        const { from, to, empty } = view.state.selection.main;
-        const selText = view.state.sliceDoc(from, to);
-        if (mark === 'underline') {
-          const insert = `<u>${selText}</u>`;
-          view.dispatch({
-            changes: { from, to, insert },
-            selection: empty ? { anchor: from + 3 } : { anchor: from, head: from + insert.length },
-          });
-        } else {
-          const insert = `${sym}${selText}${sym}`;
-          view.dispatch({
-            changes: { from, to, insert },
-            selection: empty ? { anchor: from + sym.length } : { anchor: from, head: from + insert.length },
-          });
-        }
-      });
+      executeSourceAction(view => toggleSourceMark(view, mark));
       return;
     }
     if (!editor) return;
@@ -867,14 +844,14 @@ export function MarkdownToolbar({
       <ToolbarButton
         icon={<Bold size={15} strokeWidth={2.4} />}
         title="加粗"
-        shortcut="Ctrl+B"
+        shortcut={inlineKeys.bold}
         active={!isSourceMode && Boolean(editor?.isActive('bold'))}
         onClick={() => toggleMark('bold')}
       />
       <ToolbarButton
         icon={<Italic size={15} strokeWidth={2.4} />}
         title="斜体"
-        shortcut="Ctrl+I"
+        shortcut={inlineKeys.italic}
         active={!isSourceMode && Boolean(editor?.isActive('italic'))}
         onClick={() => toggleMark('italic')}
       />
@@ -883,20 +860,21 @@ export function MarkdownToolbar({
       <ToolbarButton
         icon={<Underline size={15} strokeWidth={2.4} />}
         title="下划线"
-        shortcut="Ctrl+U"
+        shortcut={inlineKeys.underline}
         active={!isSourceMode && Boolean(editor?.isActive('underline'))}
         onClick={() => toggleMark('underline')}
       />
       <ToolbarButton
         icon={<Strikethrough size={15} strokeWidth={2.4} />}
         title="删除线"
+        shortcut={inlineKeys.strike}
         active={!isSourceMode && Boolean(editor?.isActive('strike'))}
         onClick={() => toggleMark('strike')}
       />
       <ToolbarButton
         icon={<Code size={15} strokeWidth={2.4} />}
         title="行内代码"
-        shortcut="`"
+        shortcut={inlineKeys.code}
         active={!isSourceMode && Boolean(editor?.isActive('code'))}
         onClick={() => toggleMark('code')}
       />
@@ -1241,20 +1219,21 @@ export function MarkdownToolbar({
           <ToolbarDropdownItem
             icon={<Underline size={14} />}
             label="下划线"
-            shortcut="Ctrl+U"
+            shortcut={inlineKeys.underline}
             active={!isSourceMode && Boolean(editor?.isActive('underline'))}
             onClick={runFromMore(() => toggleMark('underline'))}
           />
           <ToolbarDropdownItem
             icon={<Strikethrough size={14} />}
             label="删除线"
+            shortcut={inlineKeys.strike}
             active={!isSourceMode && Boolean(editor?.isActive('strike'))}
             onClick={runFromMore(() => toggleMark('strike'))}
           />
           <ToolbarDropdownItem
             icon={<Code size={14} />}
             label="行内代码"
-            shortcut="`"
+            shortcut={inlineKeys.code}
             active={!isSourceMode && Boolean(editor?.isActive('code'))}
             onClick={runFromMore(() => toggleMark('code'))}
           />

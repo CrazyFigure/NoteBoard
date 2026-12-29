@@ -10,6 +10,7 @@
 // 3. 编辑器内核持有内容权威副本，store 里的是防抖后镜像。
 // 4. onUpdate 500ms → store；自动保存间隔（默认 1s）→ 盘（auto 策略，VisualKernel/源码模式各自实现）。
 
+import { toggleSourceMark } from './inlineFormat';
 import { useCodeMenu } from '../editor-code/useCodeMenu';
 import { trackCodeSelection } from '../session/cursorSelection';
 import { useEffect, useRef, useState, useCallback } from 'react';
@@ -396,8 +397,16 @@ export function TipTapEditor({ docKey, onEditorReady }: TipTapEditorProps) {
     const state = EditorState.create({
       doc: content,
       extensions: [
+        // 允许源码编辑区接收 Ctrl+U，普通代码编辑器仍沿用全局拦截。
+        EditorView.contentAttributes.of({ 'data-md-inline-format': '' }),
         // 最高优先级接管源码快捷键，阻止 CodeMirror 的局部历史和重复的 Shift+Enter 换行。
         Prec.highest(keymap.of([
+          // 与可视化模式、顶部按钮使用同一组行内格式键位。
+          { key: 'Mod-b', run: view => toggleSourceMark(view, 'bold') },
+          { key: 'Mod-i', run: view => toggleSourceMark(view, 'italic') },
+          { key: 'Mod-u', run: view => toggleSourceMark(view, 'underline') },
+          { key: 'Mod-Shift-x', run: view => toggleSourceMark(view, 'strike') },
+          { key: 'Mod-e', run: view => toggleSourceMark(view, 'code') },
           { key: 'Shift-Enter', run: () => true },
           {
             key: 'Mod-z',

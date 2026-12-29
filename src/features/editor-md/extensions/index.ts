@@ -34,6 +34,7 @@ import { InlineEmojiRender } from '../inlineEmoji';
 import { MultiClickSelectionFix } from '../multiClickSelection';
 import { CollapsedBlockSelection } from '../collapsedBlockSelection';
 import { EnterKeyBehavior } from '../enterKeyBehavior';
+import { InlineFormat } from '../inlineFormat';
 import { MarkdownBlockInput } from '../markdownBlockInput';
 import { SelectAllBehavior } from '../selectAllBehavior';
 import { TabKeyBehavior } from '../tabKeyBehavior';
@@ -237,6 +238,7 @@ export function buildExtensions(docKey = '', options?: BuildExtensionsOptions): 
     // 回车行为仍集中在同一扩展，多维表格等嵌入式编辑器未开启 Markdown 文档专用规则。
     EnterKeyBehavior.configure({ markdownDocument: options?.markdownDocument ?? false }),
     // 块级快捷输入：覆盖段首与段内续行的代码块、图表块、公式块、标题、列表、引用与分隔线，适配多端软键盘与输入法
+    InlineFormat,
     MarkdownBlockInput,
     // 全选：Ctrl+A 第一次选中当前文本块，再按一次全选文档
     SelectAllBehavior,

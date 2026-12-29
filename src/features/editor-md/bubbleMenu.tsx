@@ -1,3 +1,4 @@
+import { inlineKeys } from './inlineFormat';
 import { handleTextMenuTouch } from '../../core/editor/useTextMenu';
 import { useSearchStore } from '../../stores/searchStore';
 // NoteBoard 浮层菜单与表格工具条
@@ -700,25 +701,25 @@ export function EditorBubbleMenu({
         <MenuDivider />
 
         <BubbleButton
-          title="粗体" shortcut="Ctrl+B"
+          title="粗体" shortcut={inlineKeys.bold}
           icon={<Bold size={16} />}
           onClick={() => applyFormat('emphasis', () => editor.chain().focus().toggleBold().run())}
           active={formatState.bold}
         />
         <BubbleButton
-          title="斜体" shortcut="Ctrl+I"
+          title="斜体" shortcut={inlineKeys.italic}
           icon={<Italic size={16} />}
           onClick={() => applyFormat('emphasis', () => editor.chain().focus().toggleItalic().run())}
           active={formatState.italic}
         />
         <BubbleButton
-          title="下划线" shortcut="Ctrl+U"
+          title="下划线" shortcut={inlineKeys.underline}
           icon={<Underline size={16} />}
           onClick={() => applyFormat('style', () => editor.chain().focus().toggleUnderline().run())}
           active={formatState.underline}
         />
         <BubbleButton
-          title="删除线" shortcut="Ctrl+Shift+X"
+          title="删除线" shortcut={inlineKeys.strike}
           icon={<Strikethrough size={16} />}
           onClick={() => applyFormat('style', () => editor.chain().focus().toggleStrike().run())}
           active={formatState.strike}
@@ -727,7 +728,7 @@ export function EditorBubbleMenu({
         <MenuDivider />
 
         <BubbleButton
-          title="行内代码"
+          title="行内代码" shortcut={inlineKeys.code}
           icon={<Code size={16} />}
           onClick={() => applyFormat('inline', () => editor.chain().focus().toggleCode().run())}
           active={formatState.code}

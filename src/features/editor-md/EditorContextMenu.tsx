@@ -7,6 +7,7 @@ import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { closeHistory } from '@tiptap/pm/history';
 import { deleteSelectionAcrossTables } from './tableCrossDelete';
 import { TextSelection } from '@tiptap/pm/state';
+import { inlineKeys } from './inlineFormat';
 import { handleTextMenuTouch, type TextMenuPosition } from '../../core/editor/useTextMenu';
 import type { Editor } from '@tiptap/core';
 import { ALTERNATE_COPY_SHORTCUT, copySelectionAs, getAlternateCopyFormat, pasteFromClipboard } from './markdownClipboard';
@@ -121,7 +122,7 @@ const TEXT_FORMAT_ITEMS: Array<{
   {
     key: 'bold',
     label: '加粗',
-    shortcut: 'Ctrl+B',
+    shortcut: inlineKeys.bold,
     Icon: Bold,
     isActive: (editor) => editor.isActive('bold'),
     run: (editor) => void editor.chain().focus().toggleBold().run(),
@@ -129,7 +130,7 @@ const TEXT_FORMAT_ITEMS: Array<{
   {
     key: 'italic',
     label: '斜体',
-    shortcut: 'Ctrl+I',
+    shortcut: inlineKeys.italic,
     Icon: Italic,
     isActive: (editor) => editor.isActive('italic'),
     run: (editor) => void editor.chain().focus().toggleItalic().run(),
@@ -137,7 +138,7 @@ const TEXT_FORMAT_ITEMS: Array<{
   {
     key: 'underline',
     label: '下划线',
-    shortcut: 'Ctrl+U',
+    shortcut: inlineKeys.underline,
     Icon: Underline,
     isActive: (editor) => editor.isActive('underline'),
     run: (editor) => void editor.chain().focus().toggleUnderline().run(),
@@ -145,6 +146,7 @@ const TEXT_FORMAT_ITEMS: Array<{
   {
     key: 'strike',
     label: '删除线',
+    shortcut: inlineKeys.strike,
     Icon: Strikethrough,
     isActive: (editor) => editor.isActive('strike'),
     run: (editor) => void editor.chain().focus().toggleStrike().run(),
@@ -507,6 +509,7 @@ export function EditorContextMenu({
                 <Code size={15} />
                 <span>{editor.isActive('code') ? '取消行内代码' : '行内代码'}</span>
               </div>
+              <ShortcutBadge shortcut={inlineKeys.code} />
             </button>
 
             </>)}
