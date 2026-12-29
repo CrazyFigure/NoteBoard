@@ -210,7 +210,7 @@ function MySharesCard() {
           ))}
         </div>
       ) : (
-        <div className="nb-sync-list"><div className="nb-sync-list-empty">在资源管理器中右键文件或文件夹，选择“共享…”</div></div>
+        <div className="nb-sync-list"><div className="nb-sync-list-empty">在资源管理器中右键文件或文件夹，选择“共享”</div></div>
       )}
       <ConfirmDialog open={!!removing} title="停止共享" confirmLabel="停止共享" danger busy={busy} onConfirm={() => void remove()} onClose={() => setRemoving(null)}>
         {removing && <>“{removing.path.split('/').pop()}”将不再对 {recipients(removing)} 可见，文件本身不受影响。</>}

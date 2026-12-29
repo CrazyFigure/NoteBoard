@@ -420,7 +420,7 @@ export function SelectOptionsPanel({
           <div style={{ display: 'flex', gap: 4 }}>
             <input
               type="text"
-              placeholder="新建标签选项..."
+              placeholder="新建标签选项"
               value={newLabel}
               onChange={(e) => setNewLabel(e.target.value)}
               onKeyDown={(e) => {

@@ -739,7 +739,7 @@ const TreeNodeImpl = memo(function TreeNodeImpl({
           {/* 网页多用户：把自己的文件或文件夹共享给其他用户 */}
           {canShare && <ContextMenuItem
             icon={Share2}
-            label={share ? '管理共享…' : '共享…'}
+            label={share ? '管理共享' : '共享'}
             onClick={() => { setMenuPos(null); useShareStore.getState().openDialog(node.path); }}
           />}
 

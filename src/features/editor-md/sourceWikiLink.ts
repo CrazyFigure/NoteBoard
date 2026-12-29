@@ -158,7 +158,7 @@ export function markdownWikiLinkExtension(docKey: string): Extension {
 
   /** 「更多选项」：删掉已输入的 `[[查询`，带着查询打开完整弹窗 */
   const moreOptions = (start: number, query: string, embed: boolean): Completion => ({
-    label: '更多选项…',
+    label: '更多选项',
     detail: '标题、显示名、嵌入',
     type: 'keyword',
     boost: -99,

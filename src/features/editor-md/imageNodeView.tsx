@@ -338,7 +338,7 @@ export function ImageComponent({ node, editor, updateAttributes, deleteNode }: N
             Icon: Share2,
             onSelect: () => void ipc.shareFile(resolvedAbsPath!).catch((error) => showToast(describeError(error, '分享失败'), 'error')),
           },
-          usable && { key: 'save-as', label: '另存为…', Icon: Download, onSelect: () => void handleSaveAs() },
+          usable && { key: 'save-as', label: '另存为', Icon: Download, onSelect: () => void handleSaveAs() },
         ]),
       },
     ];
@@ -358,9 +358,9 @@ export function ImageComponent({ node, editor, updateAttributes, deleteNode }: N
           kind: 'items',
           key: 'edit',
           items: pick([
-            { key: 'caption', label: '编辑说明文字…', Icon: Captions, onSelect: () => void handleEditCaption() },
+            { key: 'caption', label: '编辑说明文字', Icon: Captions, onSelect: () => void handleEditCaption() },
             // 图片加载失败时文件多半已不存在，不提供重命名
-            usable && isLocal && { key: 'rename', label: '重命名文件…', Icon: PenLine, onSelect: () => void handleRenameFile() },
+            usable && isLocal && { key: 'rename', label: '重命名文件', Icon: PenLine, onSelect: () => void handleRenameFile() },
           ]),
         },
         {

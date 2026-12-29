@@ -54,7 +54,7 @@ export function GlobalShortcutRecorder() {
     };
   }, [recording]);
 
-  const label = recording ? hint || '请按下组合键…' : shortcut ? formatAccelerator(shortcut) : '未设置';
+  const label = recording ? hint || '请按下组合键' : shortcut ? formatAccelerator(shortcut) : '未设置';
   // 已设置且非录制中时沿用快捷键浅主题色徽标样式，与快捷键一览其他条目统一
   const isSet = Boolean(shortcut) && !recording;
 

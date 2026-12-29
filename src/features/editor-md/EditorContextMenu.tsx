@@ -1093,7 +1093,7 @@ export function EditorContextMenu({
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <Waypoints size={15} color="#8b5cf6" />
-                  <span>插入双向链接…</span>
+                  <span>插入双向链接</span>
                 </div>
               </button>
             )}
